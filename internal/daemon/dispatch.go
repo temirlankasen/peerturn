@@ -83,15 +83,11 @@ func (d *Daemon) dispatch(ctx context.Context, r localipc.Request) (any, error) 
 		delete(d.capabilities, r.Capability)
 		return map[string]string{"state": "released"}, nil
 	case "status":
+		// A fenced link is one peer's sequence problem, reported among the peer
+		// warnings; calling it needs_rebind sent the owner to rebind a bound session.
 		state := "offline"
 		if d.verified > 0 && d.lastError == "" {
 			state = "active"
-		}
-		for _, p := range d.state.Peers {
-			if p.SequenceBlocked && !p.IncomingRevoked && !p.Revoked {
-				state = "needs_rebind"
-				break
-			}
 		}
 		if d.persistenceFailed {
 			state = "store_unavailable"

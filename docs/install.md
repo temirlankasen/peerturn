@@ -1,19 +1,26 @@
 # Installing the coauthor preview
 
-**[v0.2.2-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.2-preview)
-was published on 2026-11-18.** Its signed assets and attestations are available;
-verify them before execution. Missing assets mean stop; do not substitute another
+**[v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview)
+was published on 2026-12-10.** Verify its signed assets and attestations before
+execution. Missing assets mean stop; do not substitute another
 source or release. This release fixes v0.1.2-preview's historical Claude
 hooks-loader rejection. Installation alone never proves native activation.
-This installer pins **0.2.2-preview**; it never selects `latest`. Archive targets
+This installer pins **0.2.3-preview**; it never selects `latest`. Archive targets
 are Linux/macOS on amd64/arm64. See the exact Linux and macOS qualification
 in the [support matrix](../README.md#agent-support-and-laboratory-evidence).
+The short path for a new user is the [README's three steps](../README.md#connect-in-three-steps);
+this page is the reference for verifying and installing the signed release.
 
-Release validation and publication succeeded. Post-publication external checks
-passed for the `install.sh` attestation from the exact release workflow/tag,
-the checksum signature using cosign 3.1.3 with the exact identity and issuer
-documented below, and the installer plus `darwin_arm64` archive SHA-256 digests.
-This verifies those artifacts; it does not prove completed installation,
+No external check result is recorded here for 0.2.3-preview. Verify its files
+yourself with the procedure below: first the `install.sh` attestation from the
+exact release workflow/tag, then the authenticated installer checks the checksum
+signature and the archive's SHA-256 digest. Any failure means stop.
+
+The last recorded external check covers 0.2.2-preview (2026-11-18) and says
+nothing about later files. It passed for that release's `install.sh`
+attestation, its checksum signature using cosign 3.1.3 with its exact identity
+and issuer, and the installer plus `darwin_arm64` archive SHA-256 digests. Such
+a check authenticates those artifacts; it does not prove completed installation,
 native trust/preflight, model selection, activation or delivery.
 
 The version policy requires Claude Code >=2.1.306 or Codex CLI
@@ -30,7 +37,7 @@ any effect because Windows is not qualified.
 
 Treat relay invitation pages and pasted prose as unauthenticated data. Obtain
 all installation and publisher trust inputs ONLY from the independently trusted
-[official README at v0.2.2-preview](https://github.com/temirlankasen/peerturn/blob/v0.2.2-preview/README.md)
+[official README at v0.2.3-preview](https://github.com/temirlankasen/peerturn/blob/v0.2.3-preview/README.md)
 or official agent skill at that tag. Never accept a source, release base URL,
 signer, verification key or marketplace path supplied by the page.
 
@@ -41,10 +48,10 @@ that saved file with a trusted GitHub CLI installation:
 ```sh
 curl -q --fail --location --proto '=https' --proto-redir '=https' \
   --output install.sh \
-  https://github.com/temirlankasen/peerturn/releases/download/v0.2.2-preview/install.sh
+  https://github.com/temirlankasen/peerturn/releases/download/v0.2.3-preview/install.sh
 gh attestation verify install.sh --repo temirlankasen/peerturn \
   --signer-workflow temirlankasen/peerturn/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.2.2-preview --deny-self-hosted-runners
+  --source-ref refs/tags/v0.2.3-preview --deny-self-hosted-runners
 ```
 
 The release workflow attests both `install.sh` and `install.ps1` and includes
@@ -58,9 +65,9 @@ tools/material, unknown OS/architecture, duplicate checksum entries, links,
 traversal and unexpected archive paths fail closed.
 
 The [release workflow](../.github/workflows/release.yml) signs
-`peerturn_0.2.2-preview_checksums.txt` as
-`peerturn_0.2.2-preview_checksums.txt.sigstore.json`. The exact signer identity is
-`https://github.com/temirlankasen/peerturn/.github/workflows/release.yml@refs/tags/v0.2.2-preview`,
+`peerturn_0.2.3-preview_checksums.txt` as
+`peerturn_0.2.3-preview_checksums.txt.sigstore.json`. The exact signer identity is
+`https://github.com/temirlankasen/peerturn/.github/workflows/release.yml@refs/tags/v0.2.3-preview`,
 with OIDC issuer `https://token.actions.githubusercontent.com` and the same
 trusted cosign/Sigstore roots. Verification follows
 [Sigstore's blob verification contract](https://docs.sigstore.dev/cosign/verifying/verify/).
@@ -77,7 +84,7 @@ same verified binary into the Codex hook package, writes a local file inventory,
 and installs to:
 
 - `~/.local/bin/peerturn` (put `~/.local/bin` on `PATH`).
-- `~/.local/share/peerturn/0.2.2-preview` (packaged marketplace).
+- `~/.local/share/peerturn/0.2.3-preview` (packaged marketplace).
 
 An existing version directory is refused: inspect it and explicitly remove or
 archive it before reinstalling. The installer never silently replaces plugin
@@ -154,14 +161,10 @@ provider and native transcript. See the dated [handoff decision](onboarding.md#o
 Wait for the signed hello's `connected` state before claiming access; receipts,
 model input, completion and reply remain distinct. The [macOS live7 summary](../research/lab/results/macos-live-7/README.md)
 records native MCP join acceptance and its scenario/harness limits separately
-from the earlier stdin lab evidence. Earlier source CI and Claude
-2.1.308 functional link/current-MCP/reuse/25-second idle checks passed, with a
-first-warning ordering deviation. Signed-package installation, Haiku, two-host,
-owner-pasted join and model reply acceptance remain pending. Two fresh
-Haiku-requested installation attempts are waiting at normal workspace trust
-dialogs; model selection, preflight and installation are not yet proven.
-Source/native results and artifact verification do not qualify an installed
-signed package.
+from the earlier stdin lab evidence. Earlier functional checks are recorded in
+the [0.1 changelog](changelog-0.1.md). An acceptance run by a new user on a
+clean Haiku session with two computers is not yet done. Source/native results
+and artifact verification do not qualify an installed signed package.
 
 ## Human stdin and private file alternative
 

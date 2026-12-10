@@ -57,6 +57,11 @@ type relayFixture struct {
 	holdMessages atomic.Bool
 	events       atomic.Int64
 	cfg          config.Config
+	// refusal guards the message refusals planned by refuseMessagesTo.
+	refusal      sync.Mutex
+	refuseBoxes  map[string]bool
+	refuseLeft   int
+	refusedCount int
 }
 
 func newRelayFixture(t *testing.T, admin ed25519.PrivateKey) *relayFixture {
@@ -67,7 +72,8 @@ func newRelayFixture(t *testing.T, admin ed25519.PrivateKey) *relayFixture {
 			f.events.Add(1)
 		}
 		s := f.current.Load()
-		held := f.holdMessages.Load() && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/messages")
+		post := r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/messages")
+		held := post && (f.holdMessages.Load() || f.refuseNext(r.URL.Path))
 		if f.offline.Load() || held || s == nil {
 			w.WriteHeader(503)
 			return
@@ -85,7 +91,9 @@ func newRelayFixture(t *testing.T, admin ed25519.PrivateKey) *relayFixture {
 	f.cfg.Limits.RatePerMinute = 100000
 	f.restart(t)
 	f.server.StartTLS()
+	relayFixtures.Store(f.server.URL, f)
 	t.Cleanup(func() {
+		relayFixtures.Delete(f.server.URL)
 		f.server.Close()
 		if s := f.current.Swap(nil); s != nil {
 			if err := s.Close(context.Background()); err != nil {
@@ -94,6 +102,57 @@ func newRelayFixture(t *testing.T, admin ed25519.PrivateKey) *relayFixture {
 		}
 	})
 	return f
+}
+
+// relayFixtures finds the fixture a daemon was opened against, for helpers
+// that receive only the daemon.
+var relayFixtures sync.Map
+
+func relayFixtureOf(t *testing.T, d *Daemon) *relayFixture {
+	t.Helper()
+	f, ok := relayFixtures.Load(d.state.RelayURL)
+	if !ok {
+		t.Fatal("daemon was not opened against a relay fixture")
+	}
+	fixture, ok := f.(*relayFixture)
+	if !ok {
+		t.Fatal("relay fixture type")
+	}
+	return fixture
+}
+
+// refuseMessagesTo makes the relay refuse the next count message posts that
+// are addressed to one of the mailboxes, then let them pass. Posts to any other
+// mailbox neither consume the count nor get refused, so the delay lands on the
+// traffic of the pair under test only.
+func (f *relayFixture) refuseMessagesTo(count int, mailboxes ...string) {
+	f.refusal.Lock()
+	defer f.refusal.Unlock()
+	f.refuseBoxes, f.refuseLeft, f.refusedCount = map[string]bool{}, count, 0
+	for _, m := range mailboxes {
+		f.refuseBoxes[m] = true
+	}
+}
+
+// refusals reports how many posts the relay refused and how many of the
+// planned refusals have not happened yet.
+func (f *relayFixture) refusals() (refused, left int) {
+	f.refusal.Lock()
+	defer f.refusal.Unlock()
+	return f.refusedCount, f.refuseLeft
+}
+
+func (f *relayFixture) refuseNext(path string) bool {
+	// /v1/mailboxes/<mailbox>/messages
+	parts := strings.Split(path, "/")
+	f.refusal.Lock()
+	defer f.refusal.Unlock()
+	if f.refuseLeft <= 0 || len(parts) != 5 || !f.refuseBoxes[parts[3]] {
+		return false
+	}
+	f.refuseLeft--
+	f.refusedCount++
+	return true
 }
 
 func (f *relayFixture) restart(t *testing.T) {

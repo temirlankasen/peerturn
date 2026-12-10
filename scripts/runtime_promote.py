@@ -83,7 +83,7 @@ def tree(api, sha):
 
 
 def same_code(a, b, api=None):
-    ignored = C["EDITABLE"] - C["PIN_FILES"]
+    ignored = {C["RECORDS"], C["RELEASES"], "README.md", "CHANGELOG.md"}
     if set(a) - ignored != set(b) - ignored:
         return False
     for path in set(a) - ignored:
@@ -91,10 +91,9 @@ def same_code(a, b, api=None):
             return False
         if a[path]["sha"] == b[path]["sha"]:
             continue
-        if path not in C["PIN_FILES"] or api is None:
+        if path not in C["PIN_FILES"] | C["MANIFESTS"] or api is None:
             return False
-        normalize = lambda text: re.sub(r"(?<![0-9])0\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-preview", "RELEASE_PIN", text)
-        if normalize(blob(api, a[path])) != normalize(blob(api, b[path])):
+        if C["pin_normalize"](path, blob(api, a[path])) != C["pin_normalize"](path, blob(api, b[path])):
             return False
     return True
 

@@ -68,7 +68,7 @@ func (d *Daemon) syncPresence(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		_, err = networkCall(ctx, d, func() (relayclient.Receipt, error) { return d.relay.Send(ctx, packet) })
+		_, err = relayCall(ctx, d, func() (relayclient.Receipt, error) { return d.relay.Send(ctx, packet) })
 		if retryCustody(err) {
 			return err
 		}

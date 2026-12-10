@@ -2,6 +2,7 @@ package relayclient
 
 import (
 	"crypto/ed25519"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,13 @@ import (
 )
 
 func realRelay(t *testing.T) (*httptest.Server, *Client) {
+	t.Helper()
+	return realRelayBehind(t, func(next http.Handler) http.Handler { return next })
+}
+
+// realRelayBehind serves the real relay through a wrapper, so a test can
+// misbehave the way a network does without faking the relay's own answers.
+func realRelayBehind(t *testing.T, wrap func(http.Handler) http.Handler) (*httptest.Server, *Client) {
 	t.Helper()
 	key := testKey(t)
 	s := httptest.NewUnstartedServer(nil)
@@ -34,7 +42,7 @@ func realRelay(t *testing.T) (*httptest.Server, *Client) {
 		s.Close()
 		t.Fatal(err)
 	}
-	s.Config.Handler = r.Handler()
+	s.Config.Handler = wrap(r.Handler())
 	s.StartTLS()
 	t.Cleanup(func() {
 		s.Close()

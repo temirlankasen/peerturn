@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os/exec"
 	"strings"
 	"sync"
@@ -168,16 +169,38 @@ func (r *Responder) Run(ctx context.Context, request AskRequest) (AskResult, err
 		return result, &ResponderError{Code: ResponderBusy}
 	}
 	defer r.release(request.NativeSessionID)
-	if r.options.AuthorityCheck == nil || r.options.AuthorityCheck(ctx) != nil {
-		return result, &ResponderError{Code: ProtectedPathPolicyFailed}
+	if err := r.checkAuthority(ctx); err != nil {
+		return result, err
 	}
 	if err := r.preflight(ctx, r.options); err != nil {
+		// Only the version probe runs under ctx; other refusals are findings
+		// about the host and stay as they are.
+		if failure, ok := errors.AsType[*ResponderError](err); ok && failure.Code == ResponderUnavailable {
+			return result, responderStepFailure(ctx, ResponderUnavailable)
+		}
 		return result, err
 	}
 	if code := responderContextFailure(ctx); code != "" {
 		return result, &ResponderError{Code: code}
 	}
 	return r.execute(ctx, cancel, request)
+}
+
+// checkAuthority names the run's end only when that is what stopped the check,
+// which the check says by returning the context error. A missing check or a
+// refusal it found itself stays a policy failure even if the run ended too.
+func (r *Responder) checkAuthority(ctx context.Context) error {
+	if r.options.AuthorityCheck == nil {
+		return &ResponderError{Code: ProtectedPathPolicyFailed}
+	}
+	err := r.options.AuthorityCheck(ctx)
+	if err == nil {
+		return nil
+	}
+	if ended := ctx.Err(); ended != nil && errors.Is(err, ended) {
+		return &ResponderError{Code: responderContextFailure(ctx)}
+	}
+	return &ResponderError{Code: ProtectedPathPolicyFailed}
 }
 
 func responderCommand(ctx context.Context, executable string) *exec.Cmd {
@@ -210,6 +233,15 @@ func responderContextFailure(ctx context.Context) ResponderFailure {
 		return ResponderCancelled
 	}
 	return ""
+}
+
+// responderStepFailure keeps a step that the deadline or the caller's
+// cancellation interrupted from being reported as the step's own failure.
+func responderStepFailure(ctx context.Context, step ResponderFailure) *ResponderError {
+	if code := responderContextFailure(ctx); code != "" {
+		step = code
+	}
+	return &ResponderError{Code: step}
 }
 
 func decodeResponderAnswer(data []byte, parent string, limit int) (string, error) {

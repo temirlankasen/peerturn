@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -15,6 +16,18 @@ func networkCall[T any](ctx context.Context, d *Daemon, call func() (T, error)) 
 		defer d.mu.Lock()
 	}
 	return call()
+}
+
+// relayCall is networkCall for a relay request of a sync. It records when
+// the budget ran out during the request itself: only then did the relay, not
+// local work before it, use the budget up.
+func relayCall[T any](ctx context.Context, d *Daemon, call func() (T, error)) (T, error) {
+	live := ctx.Err() == nil
+	result, err := networkCall(ctx, d, call)
+	if live && err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		d.relayStalled = true
+	}
+	return result, err
 }
 
 func networkDo(ctx context.Context, d *Daemon, call func() error) error {

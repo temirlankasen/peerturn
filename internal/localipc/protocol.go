@@ -115,7 +115,7 @@ func codeExit(code string) int {
 		return 6
 	case "unbound", "binding_error", "binding_mismatch", "needs_rebind":
 		return 3
-	case "unavailable", "timeout", "canceled", "waiting_inviter", "already_running", "transport_unavailable", "runtime_unavailable", "store_unavailable", "storage_unavailable", "receipt_unavailable", "backpressure", "quota", "rate_limit", "poll_backpressure", "poll_limit", "stream_limit", "shutdown", "request_cancelled", "invalid_response":
+	case "unavailable", "timeout", "canceled", "waiting_inviter", "already_running", "transport_unavailable", "runtime_unavailable", "store_unavailable", "storage_unavailable", "receipt_unavailable", "backpressure", "quota", "rate_limit", "poll_backpressure", "poll_limit", "stream_limit", "shutdown", "request_cancelled", "invalid_response", "sequence_blocked", "relay_timeout", "sync_timeout":
 		return 4
 	case "invalid_signature", "decryption_failed", "invalid_certificate", "invalid_grant", "auth_failed", "needs_verify", "uid_mismatch", "relay_key_mismatch", "sealing_failed", "signing_unavailable", "invalid_invite_proof", "claim_reader_mismatch":
 		return 5

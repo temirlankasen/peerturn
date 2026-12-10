@@ -1,8 +1,8 @@
 # One-command session setup
 
-**Supported Claude workflow in [v0.2.2-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.2-preview),
-published 2026-11-18.** The pinned [signed installer](install.md) is available;
-verify its assets and attestations before execution. v0.1.2-preview does not
+**Supported Claude workflow in [v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview),
+published 2026-12-10.** Verify the assets and attestations of the pinned
+[signed installer](install.md) before execution. v0.1.2-preview does not
 contain this workflow and has a historical hooks-loader failure. Publication,
 artifact verification and source/native validation do not upgrade an installed
 package or establish signed-install qualification.
@@ -26,6 +26,11 @@ sequenceDiagram
     recipient->>receiver: Paste link with active owner hook
     receiver-->>recipient: Join result and signed-hello status
 ```
+
+In short, as in the [README](../README.md#connect-in-three-steps): install the
+plugin and the signed program ([installation](install.md)); ask the selected
+session for a link, which runs `peerturn connect`; the recipient pastes it into
+their own selected session. The sections below are the detail behind step 2 and 3.
 
 ## Create a link
 
@@ -151,12 +156,11 @@ Failure retries use bounded backoff and retain diagnostics while Fetch/ACK
 continues. A repeated `connect` invitation request creates a new ID; it is not a
 command to recover a lost URL, and expiry does not regenerate that URL.
 
-Release validation and publication succeeded; earlier source CI passed.
-Maintainer-reported Claude Code 2.1.308 functional
-checks exercised fresh nonadmin link creation, current MCP, binding reuse and
-25 seconds idle. The first coauthor warning was presented late in that tester's
-procedure; this is not a full procedural pass. Signed-install, Haiku, two-host,
-owner-pasted join and model-reply acceptance for `.4` remain pending.
+Not yet done: an acceptance run by a new user on a clean Haiku session with
+two computers. Earlier functional checks of this workflow, including the first
+coauthor warning that was presented late in that tester's procedure, are in the
+[0.1 changelog](changelog-0.1.md); they are not a full procedural pass and do
+not qualify the installed signed package.
 
 Implementation anchors: [connect orchestration](../cmd/peerturn/connect.go),
 [cold MCP recovery fixtures](../cmd/peerturn/mcp_claude_cold_test.go), and

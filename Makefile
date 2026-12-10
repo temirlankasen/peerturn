@@ -75,6 +75,9 @@ runtime-automation-check:
 	python3 -I -B scripts/runtime_watch_test.py
 	python3 -I -B scripts/runtime_promote_test.py
 	python3 -I -B scripts/runtime_promotion_security_test.py
+	python3 -I -B scripts/runtime_promote_pins_test.py
+	python3 -I -B scripts/runtime_pins_test.py
+	python3 -I -B scripts/runtime_release_cycle_test.py
 	python3 -I -B scripts/runtime_evidence_test.py
 	python3 -I -B scripts/runtime_install_test.py
 	python3 -I -B scripts/runtime_npm_test.py

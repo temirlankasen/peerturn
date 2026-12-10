@@ -2,8 +2,8 @@
 
 PeerTurn is pre-alpha with an approved design. The [M1a pure core](core-m1a.md), [M1b client store](store-m1b.md), [M2 relay](operators/relay.md) and [M2.5 installed preview](m25.md) provide protocol, encrypted custody, transport and local CLI/MCP. The partial [Claude M3](m3.md) and [Codex M4](m4.md) previews add exact native-session binding, coauthor delivery and no-wake inform notices with explicit inbox body reads. [M6](m6-ask.md) qualifies Linux Claude ask with verified Secret Service and a narrow provider profile. Codex/macOS ask, broader fault recovery, Internet/self-host and performance qualification remain acceptance work.
 
-The current release is **[v0.2.2-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.2-preview),
-published 2026-11-18**. Verify the pinned signed assets and attestations before
+The current release is **[v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview),
+published 2026-12-10**. Verify the pinned signed assets and attestations before
 installation. This release fixes v0.1.2-preview's historical Claude loader failure.
 Linux/macOS archive targets cover amd64/arm64; qualification is evidence-specific.
 The [runtime policy](spec/versions.md) accepts Claude Code >=2.1.306
@@ -11,8 +11,9 @@ and Codex CLI >=0.163.0 without an upper bound. Newer versions get full existing
 functionality with `newer_unverified`; ask remains separately verified-only.
 Below-minimum versions are refused before setup mutations.
 
-Release validation, publication and scoped external artifact verification passed;
-see [installation](install.md). Earlier source CI passed.
+The last recorded external artifact check covers 0.2.2-preview, not this release;
+[installation](install.md) gives the verification procedure. Earlier source CI
+passed.
 Maintainer-reported Claude 2.1.308 functional checks
 covered fresh nonadmin link creation, current MCP, binding reuse and 25 seconds
 idle. A first-warning ordering deviation prevents full procedural acceptance.
@@ -55,6 +56,7 @@ remain pending. The older pinned results below retain their original scope.
 | [Governance](../GOVERNANCE.md) | Maintainer responsibilities and decision process. |
 | [Code of Conduct](../CODE_OF_CONDUCT.md) | Community standards and enforcement. |
 | [Changelog](../CHANGELOG.md) | Published release notes, qualification limits and preserved release history. |
+| [Changelog: 0.1.0–0.1.4](changelog-0.1.md) | Release notes and qualification limits of the first previews, moved out of the main changelog; 0.1.5 and later stay in the main one. |
 | [Agent instructions](../AGENTS.md) | Repository invariants and verification rules. |
 
 ## Specification

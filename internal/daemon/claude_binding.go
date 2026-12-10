@@ -179,7 +179,7 @@ func (d *Daemon) claudeDispatch(ctx context.Context, r localipc.Request) (any, e
 			return nil, err
 		}
 		d.wipeOwnerInvites()
-		d.claudeBinding = nil
+		d.claudeBinding, d.helperLeftAt = nil, unixNow()
 		d.claudeCurrentProof = nil
 		d.claudeAttempt, d.claudeNotice = nil, nil
 		d.logger().Info("helper closed")

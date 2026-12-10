@@ -1,12 +1,12 @@
 # Self-service invitation admission
 
-_[v0.2.2-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.2-preview), published 2026-11-18 — operator configuration, not deployment authorization_
+_[v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview), published 2026-12-10 — operator configuration, not deployment authorization_
 
 ---
 
 This feature shipped in the published preview. It is
 absent from v0.1.2-preview. Earlier source CI and real temporary TLS/SQLite
-two-daemon tests passed. Release validation and publication succeeded.
+two-daemon tests passed.
 Those synthetic sessions are not native binding, model
 reply or Internet deployment evidence. Signed-install, Haiku, two-host and
 owner-pasted native join/reply acceptance remain pending. See the
@@ -116,7 +116,7 @@ replenishing hosted service. Limit changes are an explicit operator action.
 
 ## 🗄️ Preserve history during upgrades
 
-The v0.2.2-preview relay uses SQLite schema v2, **even with admission closed**.
+The v0.2.3-preview relay uses SQLite schema v2, **even with admission closed**.
 Opening a fresh database or upgrading
 v1 adds the inviter registry and invitation author/creation-time fields in one
 transaction. Legacy invitations retain unknown authorship rather than acquiring
@@ -137,7 +137,9 @@ quota history, and obtain explicit operator approval before re-enabling access.
 
 `DELETE /v1/invites/{invite}` permits the retained author or an administrator to
 revoke an existing invitation. The invitation proof key is not administrative
-authority. Unknown IDs return `not_found`/404 without creating tombstones.
+authority. An unknown ID returns `gone`/410 to the author, an administrator and
+any other signer alike, without creating a tombstone or spending replay storage;
+an existing invitation of another author returns `forbidden`/403 to a signer who is not an administrator.
 Admin-only `DELETE /v1/admin/inviters/{inviter}` durably blocks a registered
 inviter, fencing publication, claim and voucher enrollment. Unknown keys return
 `not_found`/404 without allocating a block row.

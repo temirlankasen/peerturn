@@ -1,10 +1,11 @@
 # Support
 
 PeerTurn is pre-alpha. The current release is
-**[v0.2.2-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.2-preview),
-published 2026-11-18**. It fixes v0.1.2-preview's historical Claude loader failure.
-Release validation, publication and scoped external artifact verification passed;
-see [installation](docs/install.md). There is no production support SLA.
+**[v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview),
+published 2026-12-10**. It fixes v0.1.2-preview's historical Claude loader failure.
+The last recorded external artifact check covers 0.2.2-preview, not this release:
+verify the pinned assets as [installation](docs/install.md) describes before
+running them. There is no production support SLA.
 
 The preview implements transport, encryption, grants, onboarding and experimental
 Claude/Codex adapters. The [support matrix](README.md#agent-support-and-laboratory-evidence)

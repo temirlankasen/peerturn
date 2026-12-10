@@ -26,6 +26,7 @@ import (
 const maxResponseBytes = 2 << 20
 
 // Client signs each operation afresh and never automatically retries a mutation.
+// A refused read is repeated once, with a new signature; see exchange.
 type Client struct {
 	base               *url.URL
 	key                ed25519.PrivateKey
@@ -136,7 +137,37 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	return c.exchange(ctx, method, path, query, body, result, status, true)
 }
 
+// exchange sends one operation. A signed read the relay refuses as
+// unauthorized is sent once more with a fresh signature: after a lost response
+// net/http re-sends an idempotent request on a reused connection with the
+// nonce the first attempt already spent, and the relay rightly refuses that
+// replay. Nothing in a read changes custody, so repeating it is safe; a
+// mutation is never repeated, because its first attempt may have taken effect.
+//
+// Both attempts share one window of the client's timeout, opened before the
+// first: a repeat must not wait a second full timeout for a relay that is slow
+// to answer. A caller deadline that falls earlier still wins.
 func (c *Client) exchange(ctx context.Context, method, path string, query url.Values, body, result any, status int, signed bool) error {
+	window, cancel := context.WithTimeout(ctx, c.http.Timeout)
+	defer cancel()
+	err := c.attempt(window, method, path, query, body, result, status, signed)
+	if signed && method == http.MethodGet && refusedSignature(err) {
+		err = c.attempt(window, method, path, query, body, result, status, signed)
+	}
+	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		// The client's own window ran out, which is the relay not answering,
+		// not the caller's deadline.
+		return &Error{Code: "transport_unavailable"}
+	}
+	return err
+}
+
+func refusedSignature(err error) bool {
+	problem, ok := errors.AsType[*Error](err)
+	return ok && problem.Status == http.StatusUnauthorized && problem.Code == "unauthorized"
+}
+
+func (c *Client) attempt(ctx context.Context, method, path string, query url.Values, body, result any, status int, signed bool) error {
 	r, err := c.request(ctx, method, path, query, body, signed)
 	if err != nil {
 		return err

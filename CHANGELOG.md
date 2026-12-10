@@ -4,6 +4,58 @@ Notable user-facing changes will be recorded here, following [Keep a Changelog](
 
 ## Unreleased
 
+## [0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview) — 2026-12-10
+
+### Fixed
+
+- A relay outage no longer looks like a broken disk. When the relay does not
+  accept the connection, every sync used its whole budget and `status`
+  reported `store_unavailable` with advice to check disk space. A budget used
+  up by a relay request is now `relay_timeout`, one used up by local work is
+  `sync_timeout`, and `status` names the relay host and since when.
+- An announcement of lost messages survives a relay outage. A quick
+  connection failure was taken for a relay refusal: the announcement was
+  dropped and rebuilt every minute, filling the log with the same floor while
+  the peer kept waiting. It is now kept and sent at the first relay contact,
+  an unchanged refused floor is rebuilt at most hourly, and a kept
+  announcement that would expire before its next repeat is renewed first.
+- An accepted invitation keeps the proof of its claim until the claimant's
+  answer can no longer arrive: the answer is built when the claimant fetches
+  the inviter's hello, as late as that hello expires, and lives a full message
+  lifetime. A restart in that window refused a valid late answer and left the
+  message behind it parked. The link itself still expires as before.
+- After a relink, a message that reached the inviter before the joiner's
+  acknowledgement no longer stays parked until the peer's next packet, and
+  a restart in between releases it as well.
+- `status` says why the session is not bound. When no helper of the bound
+  Claude session has been connected for a minute, it asks to resume that same
+  session and warns that `peerturn session unbind` would revoke every link.
+  A legacy sequence fence on one link is no longer reported as `needs_rebind`
+  of the session, and a send it blocks answers `sequence_blocked` (exit 4,
+  retryable).
+- A read that lost its response no longer fails as `unauthorized`. When the
+  relay had answered a read, such as joining by link or fetching mail, but the
+  connection dropped before the answer arrived, the HTTP stack re-sent the
+  same signed request; the relay refused that replay, as it must, and the
+  client reported it as an authentication failure. A read the relay refuses
+  that way is now sent once more with a new signature, within the same
+  timeout as the first attempt. This new repeat of a refused signature is for
+  reads only: it never resends a message, a receipt or another change.
+- Inside the Claude responder behind `ask`, a deadline or cancellation that
+  interrupts one of its steps is now reported as `runtime_timeout` or
+  `cancelled`, not as that step's own failure. A refusal of the authority check
+  stays `protected_path_policy_failed`. The daemon can still record an expired
+  `ask` as `cancelled`.
+
+### Known limitations
+
+- A message over a grant limit is still dropped by the receiver, and the
+  sender is not told: by default more than 20 automatic turns in 10 minutes,
+  and also a burst of more than five messages or more than 10 in a minute.
+  A fix is planned for 0.2.4.
+
+## [0.2.2-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.2-preview) — 2026-11-18
+
 This release is about a live conversation between two people's agents: a
 reply now reaches the other session the way a new message does, and nothing
 old silently stops delivery.

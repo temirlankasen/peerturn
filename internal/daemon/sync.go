@@ -27,6 +27,7 @@ func (d *Daemon) syncWithBudget(ctx context.Context, phaseBudget time.Duration) 
 	ctx = context.WithValue(ctx, operationLockKey{}, d)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.relayStalled = false
 	if d.persistenceFailed {
 		return fault.New(store.StorageUnavailable)
 	}
@@ -77,7 +78,7 @@ func (d *Daemon) syncWithBudget(ctx context.Context, phaseBudget time.Duration) 
 	if err != nil {
 		return err
 	}
-	messages, err := networkCall(ctx, d, func() ([]relayclient.Message, error) {
+	messages, err := relayCall(ctx, d, func() ([]relayclient.Message, error) {
 		return d.relay.Fetch(ctx, d.mailbox(), relayclient.FetchOptions{After: after, Limit: 100})
 	})
 	if err != nil {
@@ -110,7 +111,7 @@ func (d *Daemon) syncWithBudget(ctx context.Context, phaseBudget time.Duration) 
 			return boundErr
 		}
 		if through > d.ackedThrough {
-			if err = networkDo(ctx, d, func() error { return d.relay.Ack(ctx, d.mailbox(), through) }); err != nil {
+			if _, err = relayCall(ctx, d, func() (struct{}, error) { return struct{}{}, d.relay.Ack(ctx, d.mailbox(), through) }); err != nil {
 				return err
 			}
 			d.ackedThrough = through
@@ -337,4 +338,26 @@ func wireFrontier(frontier uint64) (int64, error) {
 		return 0, fault.New(fault.InvalidEncoding)
 	}
 	return int64(frontier), nil
+}
+
+// A loop sync that used its whole budget fails at whatever call comes next,
+// usually a store call, and store_unavailable sent the owner to a healthy
+// disk. relayTimeout names a budget that ran out during a relay request;
+// syncTimeout one that local storage, a native runtime or a wait for another
+// daemon operation used up. A real persistence failure keeps its own code.
+const (
+	relayTimeout = "relay_timeout"
+	syncTimeout  = "sync_timeout"
+)
+
+func (d *Daemon) syncFailureCode(err error, timedOut bool) string {
+	switch {
+	case err == nil:
+		return ""
+	case !timedOut || d.persistenceFailed:
+		return safeCode(err)
+	case d.relayStalled:
+		return relayTimeout
+	}
+	return syncTimeout
 }

@@ -39,10 +39,14 @@ func TestPublicErrorCategoriesAndSanitization(t *testing.T) {
 		{context.DeadlineExceeded, "timeout", 4},
 		{NewError("in_doubt", "in_doubt"), "in_doubt", 7},
 		{NewError("store_unavailable", "pending"), "store_unavailable", 4},
+		// Temporary daemon states that promise a later retry must allow one.
+		{NewError("sequence_blocked", "pending"), "sequence_blocked", 4},
+		{NewError("relay_timeout", "pending"), "relay_timeout", 4},
+		{NewError("sync_timeout", "pending"), "sync_timeout", 4},
 		{NewError("unbound", "unbound"), "unbound", 3},
 	} {
 		public := PublicError(test.err)
-		if public.Code != test.code || ExitCode(test.err) != test.exit || strings.Contains(public.Message, "secret") {
+		if public.Code != test.code || ExitCode(test.err) != test.exit || strings.Contains(public.Message, "secret") || public.Retryable != (test.exit == 4) {
 			t.Fatalf("public=%#v exit=%d", public, ExitCode(test.err))
 		}
 	}

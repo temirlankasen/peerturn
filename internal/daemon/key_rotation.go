@@ -289,7 +289,9 @@ func verifyAuthorityKey(ctx context.Context, backend keystore.Backend, id string
 	key, err := backend.Load(ctx, id)
 	defer clear(key)
 	if err != nil {
-		return keystore.ErrUnavailable
+		// Backends hide their diagnostics, so only ctx can tell that the run's
+		// end stopped the read. A nil ctx.Err() adds nothing to the join.
+		return errors.Join(keystore.ErrUnavailable, ctx.Err())
 	}
 	loaded, err := store.NewKeySealer(key)
 	if err != nil {

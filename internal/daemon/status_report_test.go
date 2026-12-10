@@ -75,7 +75,7 @@ func TestStatusWarningsNameTheAction(t *testing.T) {
 	report := runtimepolicy.NewReport(runtimepolicy.Claude, "9.9.9")
 	s := Status{Binding: "needs_rebind", RuntimePolicy: report, RuntimeVersion: "9.9.9", OwnerInvitationHook: "not_observed", InDoubt: []string{"6b15d792af0dfe27599169226cb3849e"}, LastError: "unavailable", LastVerifiedAt: now - 7200, CertificateExpiresAt: now + 5*86400, LatestVersion: "9.0.0", PeerturnVersion: "0.2.0-preview"}
 	peers := []Peer{{Fingerprint: "8cf596afb8df7aff", State: "connected", WaitingOnRelay: 2, WaitingSince: now - 3600, LinkExpiresAt: now + 86400}, {Fingerprint: "69c5cff4da398", State: "expired"}}
-	warnings := statusWarnings(s, peers, now)
+	warnings := statusWarnings(s, peers, now, statusFacts{})
 	joined := strings.Join(warnings, "\n")
 	for _, want := range []string{
 		"peerturn session bind --current",
@@ -98,7 +98,7 @@ func TestStatusWarningsNameTheAction(t *testing.T) {
 	if summary != "session binding being restored; hook not_observed; relay failing (unavailable); 2 link(s), 1 connected, 2 message(s) waiting at the relay" {
 		t.Fatalf("summary %q", summary)
 	}
-	if got := statusWarnings(Status{Binding: "native_claude", OwnerInvitationHook: "active", CertificateExpiresAt: now + 300*86400}, nil, now); len(got) != 0 {
+	if got := statusWarnings(Status{Binding: "native_claude", OwnerInvitationHook: "active", CertificateExpiresAt: now + 300*86400}, nil, now, statusFacts{}); len(got) != 0 {
 		t.Fatalf("healthy status warns: %v", got)
 	}
 }

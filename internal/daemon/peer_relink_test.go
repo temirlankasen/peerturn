@@ -3,6 +3,8 @@ package daemon
 import (
 	"testing"
 
+	"github.com/temirlankasen/peerturn/internal/grant"
+	"github.com/temirlankasen/peerturn/internal/invite"
 	"github.com/temirlankasen/peerturn/internal/localipc"
 	"github.com/temirlankasen/peerturn/internal/protocol"
 	"github.com/temirlankasen/peerturn/internal/store"
@@ -145,13 +147,59 @@ func TestRelinkSkipsSequenceLostWithOldLink(t *testing.T) {
 		return len(bp) == 1 && bp[0].State == "connected"
 	})
 	after := stored(b, bp[0].ID, "after relink")
+	// receiver_stored is custody, not admission: a message that overtook the
+	// joiner's acknowledgement stays parked until that acknowledgement's
+	// floor arrives one sync later (TestRelinkAckReleasesDataThatOvertookIt).
 	var inbox InboxPage
-	a.call(t, localipc.Request{Method: "inbox"}, &inbox)
+	eventually(t, func() bool {
+		a.call(t, localipc.Request{Method: "inbox"}, &inbox)
+		for _, item := range inbox.Messages {
+			if item.MessageID == after {
+				return true
+			}
+		}
+		return false
+	})
 	seen := map[string]bool{}
 	for _, item := range inbox.Messages {
 		seen[item.BodyUTF8] = item.MessageID == after || item.BodyUTF8 != "after relink"
 	}
 	if !seen["after relink"] || seen["before"] || seen["lost with the old link"] {
 		t.Fatalf("relinked inbox: %+v", inbox.Messages)
+	}
+}
+
+// After a relink the joiner's hello acknowledgement carries the sequence it
+// continues from. Send flushes at once, so under load a data packet can reach
+// the inviter before that acknowledgement and park behind the sequence lost
+// with the old link. Raising the floor must release it; it used to wait for
+// the peer's next packet, and TestRelinkSkipsSequenceLostWithOldLink found
+// an empty inbox under load.
+func TestRelinkAckReleasesDataThatOvertookIt(t *testing.T) {
+	parallelDaemonTest(t)
+	a, b := pairedStores(t)
+	ap, bid := a.state.Peers[peerID(b.state.Chain)], peerID(a.state.Chain)
+	bp := b.state.Peers[bid]
+	b.state.Sequences[bid] = 1
+	data, err := b.makePacket(bid, bp, protocol.Coauthor, "overtook the ack", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.receive(t.Context(), data.Packet, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := inboxBodies(t, a); len(got) != 0 {
+		t.Fatalf("data past the lost sequence admitted before the ack: %v", got)
+	}
+	a.state.Issued["relink"] = &issuedInvite{Claim: &invite.Claim{InviteID: "relink", ClaimID: "claim", Claimant: b.state.Chain, ReturnGrant: ap.Outgoing}}
+	ack, err := b.handshakePacket(bp, handshake{InviteID: "relink", ClaimID: "claim", ReturnGrantHash: grant.Hash(ap.Outgoing), Hello: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.receive(t.Context(), ack, 2); err != nil {
+		t.Fatal(err)
+	}
+	if got := inboxBodies(t, a); len(got) != 1 || got[0] != "overtook the ack" {
+		t.Fatalf("the ack's floor left the overtaking message parked: %v", got)
 	}
 }

@@ -50,9 +50,21 @@ type Daemon struct {
 	persistenceFailed bool
 	lastMaintenance   int64
 	// lossGrace is floorGrace; isolated tests shorten it instead of waiting.
-	lossGrace     int64
+	lossGrace int64
+	// lossTried is when each peer's floor update was last built, kept in
+	// memory only: it bounds repeats, and a restart may announce once more.
+	lossTried     map[string]int64
 	log           *slog.Logger
 	heartbeatSent map[string]int64
+	// syncBudget bounds one relay sync; isolated tests shorten it. started
+	// and failingSince let status say how long a helper or the relay is gone.
+	syncBudget   time.Duration
+	started      int64
+	failingSince int64
+	// relayStalled: the current sync's budget ran out during a relay request.
+	relayStalled bool
+	// helperLeftAt is when the last Claude helper closed its binding.
+	helperLeftAt int64
 	// inviteCap is the relay's invitation lifetime once a refusal revealed it.
 	inviteCap int64
 	// latestVersion is a newer release seen by the daily lookup; tests inject updateSource.
@@ -134,7 +146,7 @@ func Open(ctx context.Context, o Options) (_ *Daemon, result error) {
 	if err = db.BindSession(ctx, cert.Binding, bindingContext(state)); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	d := &Daemon{options: o, state: state, sealer: sealer, db: db, relay: client, key: key, cert: cert, capabilities: map[string]capabilityBinding{}, stateLock: stateLock, wake: make(chan struct{}, 1), lossGrace: floorGrace, heartbeatSent: map[string]int64{}}
+	d := &Daemon{options: o, state: state, sealer: sealer, db: db, relay: client, key: key, cert: cert, capabilities: map[string]capabilityBinding{}, stateLock: stateLock, wake: make(chan struct{}, 1), lossGrace: floorGrace, heartbeatSent: map[string]int64{}, syncBudget: 20 * time.Second, started: unixNow()}
 	d.native = o.Native
 	d.askContext, d.askCancel = context.WithCancel(context.Background())
 	d.askActive = map[string]context.CancelFunc{}
@@ -255,21 +267,26 @@ func (d *Daemon) loop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		callCtx, cancel := context.WithTimeout(ctx, d.syncBudget)
 		err := d.Sync(callCtx)
+		timedOut := ctx.Err() == nil && errors.Is(callCtx.Err(), context.DeadlineExceeded)
 		cancel()
 		d.mu.Lock()
+		code := d.syncFailureCode(err, timedOut)
 		// Transitions only: a relay outage must not fill the log every tick.
-		if err != nil && safeCode(err) != d.lastError {
-			d.logger().Warn("sync failed", "code", safeCode(err))
+		if err != nil && code != d.lastError {
+			d.logger().Warn("sync failed", "code", code)
 		} else if err == nil && d.lastError != "" {
 			d.logger().Info("sync recovered")
 		}
 		if err != nil {
-			d.lastError = safeCode(err)
+			if d.lastError == "" {
+				d.failingSince = unixNow()
+			}
+			d.lastError = code
 		} else {
 			d.verified = unixNow()
-			d.lastError = ""
+			d.lastError, d.failingSince = "", 0
 		}
 		pending := false
 		for _, i := range d.state.Issued {
@@ -327,7 +344,6 @@ func (d *Daemon) signingKey() ed25519.PrivateKey { return ed25519.NewKeyFromSeed
 func publicKey(key []byte) string                { return base64.RawURLEncoding.EncodeToString(key) }
 func routeMailbox(key []byte) string             { return peercrypto.Digest(key) }
 func routePermit(key []byte) string              { return peercrypto.Digest(key) }
-func unixNow() int64                             { return time.Now().Unix() }
 func equalBytes(a, b []byte) bool                { return bytes.Equal(a, b) }
 func validLabel(s string) bool {
 	return len(s) > 0 && len(s) <= 128 && bytes.IndexFunc([]byte(s), func(r rune) bool { return r < 32 || r == 127 }) < 0

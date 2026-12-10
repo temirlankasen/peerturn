@@ -152,13 +152,14 @@ def entries(with_ledger=False):
     contents = {
         PROMOTE.C["RECORDS"]: json.dumps({"claude": [{"version": "2.1.306", "reference": "historical"}],
                                         "codex": [{"version": "0.163.0", "reference": "historical"}]}),
-        "README.md": "# PeerTurn\n\nCurrent 0.1.1-preview; historical 0.1.0-preview.\n\n<!-- runtime-verification -->\n",
+        "README.md": "# PeerTurn\n\nCurrent 0.1.1-preview, published 2026-01-01; historical 0.1.0-preview.\n\n<!-- runtime-verification -->\n",
         "CHANGELOG.md": "# Changelog\n\n## Unreleased\n",
         PROMOTE.C["RELEASES"]: json.dumps(ledger() if with_ledger else []),
         "internal/runtimepolicy/policy.go": "qualified code",
     }
-    for path in PROMOTE.C["PIN_FILES"]:
-        contents[path] = "version=0.1.1-preview\n" if path == "scripts/install.sh" else "Release pin 0.1.1-preview\n"
+    for path in PROMOTE.C["PIN_FILES"] | PROMOTE.C["MANIFESTS"]:
+        contents[path] = ("version=0.1.1-preview\n" if path == "scripts/install.sh" else
+                          '{\n  "version": "0.1.1"\n}\n' if path in PROMOTE.C["MANIFESTS"] else "Release pin 0.1.1-preview\n")
     return {path: {"sha": "sha-" + path, "content": text,
                    "mode": "100755" if path == "scripts/install.sh" else "100644"}
             for path, text in contents.items()}

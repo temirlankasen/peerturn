@@ -6,15 +6,16 @@ PeerTurn is **pre-alpha**. The protocol core, HPKE/Ed25519 encryption, direction
 
 | Version | Security support |
 | --- | --- |
-| [0.2.2-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.2-preview) | Published 2026-11-18. Best-effort preview fixes; artifact verification and source/native validation are separate from signed-install qualification. No production qualification. |
+| [0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview) | Published 2026-12-10. Best-effort preview fixes; artifact verification and source/native validation are separate from signed-install qualification. No production qualification. |
 | 0.1.2-preview | Earlier published preview; historical Claude first-run loader rejection is fixed in `.4`. Baseline labs cover Claude 2.1.306 / Codex 0.163.0 shared daemon, not the new release's installed assets. |
 | Development branch | Best-effort investigation only; no security support SLA. |
 
 Use the latest preview revision. Older preview snapshots and unqualified host versions have no maintenance guarantee. Signed Linux/macOS archives require SHA-256 and Sigstore bundle verification with cosign >=3.1.3; no Windows release or automatic trust/reload is claimed. A published support window begins only with an explicitly published release. Setup refuses below-minimum or unknown runtime versions before side effects; newer unverified versions retain full existing functionality, with separately verified-only ask. See the [support matrix](README.md#agent-support-and-laboratory-evidence) for exact Linux/macOS qualification and limits.
 
 The published `.4` assets still require signature and attestation verification;
-their absence is a refusal, not permission to use another source. External
-artifact checks passed within the [documented scope](docs/install.md).
+their absence is a refusal, not permission to use another source. The last
+recorded external artifact check covers 0.2.2-preview, within the
+[documented scope](docs/install.md).
 Earlier source CI and Claude 2.1.308 functional checks passed, with a trust-warning
 ordering deviation. Signed-package installation, Haiku, two hosts, owner-pasted
 join and model reply acceptance remain pending.

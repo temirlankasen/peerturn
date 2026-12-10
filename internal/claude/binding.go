@@ -69,6 +69,9 @@ func (b *Binding) Alive(now time.Time) bool {
 	return b != nil && now.Sub(b.lastSeen) <= 20*time.Second
 }
 
+// LastSeen is when the helper last renewed its lease.
+func (b *Binding) LastSeen() time.Time { return b.lastSeen }
+
 // Confirm consumes a nonce only after the mod reports its host supplied UUID.
 func (b *Binding) Confirm(nonce, session, instance string, now time.Time) error {
 	if b.nonce == "" || subtle.ConstantTimeCompare([]byte(nonce), []byte(b.nonce)) != 1 || session != b.NativeSessionID || instance != b.Instance || !now.Before(b.nonceExpiry) {

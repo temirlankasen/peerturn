@@ -35,7 +35,7 @@ const messageTTL int64 = 7*24*60*60 - 60*60
 
 func (d *Daemon) makePacket(id string, p *peerState, kind protocol.Kind, body string, parent *store.InboxEntry) (reservedPacket, error) {
 	if p.SequenceBlocked && kind != protocol.Receipt {
-		return reservedPacket{}, localipc.NewError("binding_error", "needs_rebind")
+		return reservedPacket{}, localipc.NewError("sequence_blocked", "pending")
 	}
 	g, cert, err := d.outgoing(p)
 	if err != nil {
@@ -169,7 +169,7 @@ func (d *Daemon) openOptionsFor(p *peerState, signed string) envelope.OpenOption
 }
 
 func (d *Daemon) sendPacket(ctx context.Context, p protocol.EncryptedPacket) error {
-	receipt, err := networkCall(ctx, d, func() (relayclient.Receipt, error) { return d.relay.Send(ctx, p) })
+	receipt, err := relayCall(ctx, d, func() (relayclient.Receipt, error) { return d.relay.Send(ctx, p) })
 	if err != nil {
 		// A relay denial is transport evidence, never a signed peer revocation.
 		// Expiry becomes terminal only when our own clock confirms it.

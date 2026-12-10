@@ -18,7 +18,10 @@ func TestSelfServiceHTTPDeniedInviteRevokeCannotSpendReplayStorage(t *testing.T)
 	path := "/v1/invites/" + i.id
 	f.request(t, "DELETE", path, nil, nil, 401)
 	for _, signer := range []ed25519.PrivateKey{f.publisher, f.admin, i.proof} {
-		f.request(t, "DELETE", path, nil, signer, 410)
+		// docs/operators/self-service.md promises this exact typed answer.
+		if body := f.request(t, "DELETE", path, nil, signer, 410); string(body) != `{"error":"gone"}` {
+			t.Fatalf("unknown invite revoke lost typed refusal: %s", body)
+		}
 	}
 	if n := f.count(t, "SELECT COUNT(*) FROM nonces"); n != 0 {
 		t.Fatal("unknown public revoke allocated durable replay metadata")

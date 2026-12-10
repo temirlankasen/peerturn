@@ -1,4 +1,5 @@
 """Bounded, model-free bookkeeping shared by trusted main-only automation."""
+from datetime import date as calendar_date, datetime, timezone
 import json
 import hashlib
 import os
@@ -20,8 +21,14 @@ PIN_FILES = {"scripts/install.sh", "install.ps1", "scripts/install_test.py", "do
              "adapters/claude/skills/peerturn/SKILL.md", "adapters/codex/plugin/skills/peerturn/SKILL.md",
              "adapters/codex/plugin/scripts/inform.sh",
              "internal/relay/invite_page.go", "SECURITY.md", "SUPPORT.md", "GOVERNANCE.md",
-             "docs/README.md", "docs/m3.md", "docs/install-lab.md"}
-EDITABLE = {RECORDS, RELEASES, "README.md", "CHANGELOG.md"} | PIN_FILES
+             "docs/README.md", "docs/m3.md", "docs/install-lab.md", "docs/connect.md",
+             "docs/operators/self-service.md", "adapters/claude/README.md", "scripts/release_test.py"}
+# Plugin hosts compare these plain versions (no -preview suffix) to offer an update.
+MANIFESTS = {"adapters/claude/.claude-plugin/plugin.json", "adapters/codex/plugin/.codex-plugin/plugin.json"}
+EDITABLE = {RECORDS, RELEASES, "README.md", "CHANGELOG.md"} | PIN_FILES | MANIFESTS
+PIN_PATTERN = re.compile(r"(?<![0-9])0\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-preview")
+DATE_PATTERN = re.compile(r"(published(?:\s+on)?\s+)([0-9]{4}-[0-9]{2}-[0-9]{2})")
+MANIFEST_VERSION = re.compile(r'(?m)^(\s*"version":\s*")([^"\n]*)(")')
 STABLE = re.compile(r"(?:0|[1-9][0-9]{0,9})\.(?:0|[1-9][0-9]{0,9})\.(?:0|[1-9][0-9]{0,9})")
 
 
@@ -115,10 +122,13 @@ def update_records(root, runtime, version, evidence, platforms=None):
     else:
         readme = readme.replace(marker, announcement + "\n\n" + marker)
     change_pattern = re.compile(r"^- Verified with " + re.escape(runtime + " " + version) + r" [^\r\n]+$", re.MULTILINE)
-    if change_pattern.search(changelog):
-        changelog = change_pattern.sub("- " + announcement, changelog)
-    else:
-        changelog = changelog.replace("## Unreleased\n", "## Unreleased\n\n- " + announcement, 1)
+    # Only the open section is touched: a closed release keeps the note it was cut with.
+    start = changelog.index("## Unreleased\n") + len("## Unreleased\n")
+    following = re.search(r"^## ", changelog[start:], re.MULTILINE)
+    end = start + following.start() if following else len(changelog)
+    body = changelog[start:end]
+    body = change_pattern.sub("- " + announcement, body) if change_pattern.search(body) else "\n- " + announcement + "\n" + body
+    changelog = changelog[:start] + body + changelog[end:]
     content = [json.dumps(records, indent=2) + "\n",
                readme, changelog]
     # No repository mutation happens until every input/document has been checked.
@@ -128,9 +138,36 @@ def update_records(root, runtime, version, evidence, platforms=None):
     return True
 
 
-def bump_pins(root, tag):
+def pin_normalize(path, text):
+    """Hide what a release bump legitimately changes, so qualified code compares equal."""
+    text = DATE_PATTERN.sub(r"\1RELEASE_DATE", PIN_PATTERN.sub("RELEASE_PIN", text))
+    return MANIFEST_VERSION.sub(r"\1RELEASE_PIN\3", text) if path in MANIFESTS else text
+
+
+def open_release(changelog, tag, stamp):
+    repo = os.environ.get("GITHUB_REPOSITORY", "temirlankasen/peerturn")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise ValueError("invalid repository")
+    heading = f"## [{tag[1:]}](https://github.com/{repo}/releases/tag/{tag}) — {stamp}\n"
+    if changelog.count("## Unreleased\n") != 1 or f"## [{tag[1:]}]" in changelog:
+        raise ValueError("changelog cannot open this release")
+    # Keep an empty Unreleased on top: the next qualification records its note there.
+    return changelog.replace("## Unreleased\n", "## Unreleased\n\n" + heading, 1)
+
+
+def bump_pins(root, tag, date=None):
+    """Move every pin, plugin manifest, publication date and the changelog heading.
+
+    Everything is validated before the first write, so a refused release leaves the tree
+    untouched. The writes themselves are not transactional: a failing disk can leave some
+    files updated. Promotion calls this in a temporary directory and commits one tree.
+    """
     if not re.fullmatch(TAG_PATTERN, tag):
         raise ValueError("invalid release pin")
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d") if date is None else date
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", stamp):
+        raise ValueError("invalid release date")
+    calendar_date.fromisoformat(stamp)
     match = re.search(r"^version=(0\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-preview)$",
                       (root / "scripts/install.sh").read_text(), re.MULTILINE)
     if not match:
@@ -141,7 +178,15 @@ def bump_pins(root, tag):
         text = (root / name).read_text()
         if old not in text:
             raise ValueError("inconsistent release pins")
-        changes[name] = text.replace(old, new)
+        changes[name] = DATE_PATTERN.sub(lambda found: found[1] + stamp, text.replace(old, new))
+    if not DATE_PATTERN.search(changes["README.md"]):
+        raise ValueError("release date missing in README")
+    for name in MANIFESTS:
+        text = (root / name).read_text()
+        if len(MANIFEST_VERSION.findall(text)) != 1:
+            raise ValueError("plugin manifest version missing")
+        changes[name] = MANIFEST_VERSION.sub(lambda found: found[1] + new.removesuffix("-preview") + found[3], text)
+    changes["CHANGELOG.md"] = open_release((root / "CHANGELOG.md").read_text(), tag, stamp)
     for name, text in changes.items():
         (root / name).write_text(text)
 

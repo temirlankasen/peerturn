@@ -181,6 +181,11 @@ func (d *Daemon) acceptHandshake(ctx context.Context, p *peerState, packet proto
 	} else {
 		return true, invalidHandshake()
 	}
+	// The hello's NextSeq may have lifted the floor under a data packet that
+	// overtook it: send flushes at once, the acknowledgement waits for a sync.
+	if err = d.recheckParked(ctx, p); err != nil {
+		return true, err
+	}
 	if err = d.markSeen(p); err != nil {
 		return true, err
 	}

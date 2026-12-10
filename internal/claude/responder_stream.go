@@ -36,7 +36,7 @@ func (r *Responder) execute(ctx context.Context, cancel context.CancelFunc, requ
 		return result, &ResponderError{Code: ProtectedPathPolicyFailed}
 	}
 	if r.options.PrepareFork(ctx, childSession) != nil {
-		return result, &ResponderError{Code: ResponderCancelled}
+		return result, responderStepFailure(ctx, ResponderCancelled)
 	}
 	prepared = true
 	directory, settings, err := responderSettings(r.options)
@@ -66,8 +66,9 @@ func (r *Responder) execute(ctx context.Context, cancel context.CancelFunc, requ
 	}()
 	stream := &responderStream{ctx: ctx, cancel: cancel, input: input, request: request, responder: r, result: &result, childSession: childSession}
 	command.Stdout = stream
+	// Start refuses an already ended ctx, which says nothing about the runtime.
 	if !configureResponderProcess(command) || command.Start() != nil {
-		return result, &ResponderError{Code: ResponderUnavailable}
+		return result, responderStepFailure(ctx, ResponderUnavailable)
 	}
 	if stream.send(responderProbe) != nil {
 		cancel()
@@ -131,7 +132,7 @@ func (s *responderStream) send(text string) error {
 func (s *responderStream) observe(stage ResponderStage) error {
 	if s.responder.options.Observer != nil {
 		if err := s.responder.options.Observer(s.ctx, stage, s.result.NativeSessionID); err != nil {
-			return &ResponderError{Code: ResponderCancelled}
+			return responderStepFailure(s.ctx, ResponderCancelled)
 		}
 	}
 	s.result.Stages = append(s.result.Stages, stage)
@@ -258,7 +259,7 @@ func (s *responderStream) event(line []byte) error {
 				}
 				return s.send(s.request.FramedQuestion)
 			}); err != nil {
-				return &ResponderError{Code: ResponderCancelled}
+				return responderStepFailure(s.ctx, ResponderCancelled)
 			}
 			s.peerInput = true
 			return nil

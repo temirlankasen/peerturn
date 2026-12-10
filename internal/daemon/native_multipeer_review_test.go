@@ -1,14 +1,26 @@
 package daemon
 
 import (
+	"context"
 	"crypto/ed25519"
 	"testing"
+	"time"
 
 	"github.com/temirlankasen/peerturn/internal/identity"
 	"github.com/temirlankasen/peerturn/internal/localipc"
 )
 
+// thirdNativePeer joins a third native session to b and returns it connected.
 func thirdNativePeer(t *testing.T, b *Daemon) *Daemon {
+	t.Helper()
+	c := joinThirdNativePeer(t, b)
+	connectThirdNativePeer(t, b, c)
+	return c
+}
+
+// joinThirdNativePeer opens a third native session and joins it by an
+// invitation of b, leaving the handshake to connectThirdNativePeer.
+func joinThirdNativePeer(t *testing.T, b *Daemon) *Daemon {
 	t.Helper()
 	thread := "019edaa1-3333-7333-8333-333333333333"
 	runtime := &nativeFixture{thread: thread}
@@ -40,15 +52,33 @@ func thirdNativePeer(t *testing.T, b *Daemon) *Daemon {
 	if _, err = c.join(t.Context(), url); err != nil {
 		t.Fatal(err)
 	}
-	for range 4 {
-		if err = b.Sync(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if err = c.Sync(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
 	return c
+}
+
+func connectThirdNativePeer(t *testing.T, b, c *Daemon) {
+	t.Helper()
+	// Like nativePair, wait for the explicit connected state: four rounds are
+	// all an unloaded handshake needs, so any refused post or slow commit left
+	// the third session half connected.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	connected := func() bool {
+		cp := c.peers()
+		if len(cp) != 1 || cp[0].State != "connected" {
+			return false
+		}
+		for _, p := range b.peers() {
+			if p.ID == peerID(c.state.Chain) {
+				return p.State == "connected"
+			}
+		}
+		return false
+	}
+	if err := syncFixturePair(ctx, connected,
+		func(ctx context.Context) error { return b.syncWithBudget(ctx, 30*time.Second) },
+		func(ctx context.Context) error { return c.syncWithBudget(ctx, 30*time.Second) }); err != nil {
+		t.Fatal("connect third native fixture:", err)
+	}
 }
 
 func TestReviewExpiredPeerAndOutgoingRevokeCannotStarveOtherPeer(t *testing.T) {

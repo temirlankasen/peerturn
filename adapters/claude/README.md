@@ -15,14 +15,14 @@ sessions get no helper and no poll; only the stdio MCP proxy stays, idle.
 A refused session is forgotten. A waiting helper asks once to start the
 existing profile's daemon (after a reboot) and slows its probes to two seconds.
 
-**[v0.2.2-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.2-preview)
-was published on 2026-11-18**. It fixes the
+**[v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview)
+was published on 2026-12-10**. It fixes the
 historical v0.1.2-preview native loader rejection with literal `$` API calls,
 adds model-free cold MCP recovery and [Claude-only connect](../../docs/connect.md).
 Verify its [pinned signed installer](../../docs/install.md) and attestations
 before execution. Earlier source CI and Claude 2.1.308 functional link/current-MCP/
 reuse/25-second idle checks passed, with a first-warning ordering deviation.
-Publication and scoped external artifact verification passed. Signed-package
+The last recorded external artifact check covers 0.2.2-preview. Signed-package
 installation, Haiku, two hosts, owner-pasted join and model reply for `.4` remain
 unqualified; native static validation and artifact verification cannot establish
 them.
