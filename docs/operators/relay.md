@@ -6,11 +6,14 @@ receipt means a committed SQLite write; it does not prove receiver or model inpu
 Agent adapters, Internet/NAT acceptance, clean VPS qualification, and the 24-hour
 128 MiB RSS soak remain separate acceptance work.
 
-Use Go 1.27.4, including for image builds. It includes the
+Use Go 1.27.5, including for image builds. It includes the
 [x509 security update](https://go.dev/doc/devel/release#go1.27.3) that fixes
-`GO-2026-6809` and the [net/http update](https://go.dev/doc/devel/release#go1.27.4)
-that fixes `GO-2026-6859`, an HTTP/1 server crash. The Docker builder is pinned by digest and asserts its exact Go
-version before compiling. Local checks and their limits are in [M2 evidence](m2-evidence.md).
+`GO-2026-6809`, the [net/http update](https://go.dev/doc/devel/release#go1.27.4)
+that fixes `GO-2026-6859`, an HTTP/1 server crash, and the
+[1.27.5 update](https://go.dev/doc/devel/release#go1.27.5) of `net/http`,
+its HTTP/2 code and `encoding/json` (`GO-2026-7052`, `GO-2026-7051`,
+`GO-2026-7049`, `GO-2026-7038`). The Docker builder is pinned by digest and
+asserts its exact Go version before compiling. Local checks and their limits are in [M2 evidence](m2-evidence.md).
 
 The development [self-service admission candidate](self-service.md) keeps closed
 admission by default and proposes a bounded operator opt-in without per-inviter
@@ -19,7 +22,7 @@ production readiness or permission to migrate/deploy from that guide.
 
 ## Start and isolate
 
-Use Go 1.27.4 and `make build`, or build the image from the repository root:
+Use Go 1.27.5 and `make build`, or build the image from the repository root:
 
 ```sh
 docker build -f packaging/docker/Dockerfile -t peerturn-relay:local .

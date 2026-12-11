@@ -76,6 +76,11 @@ Notable user-facing changes will be recorded here, following [Keep a Changelog](
 - A reply past the 8-hop chain limit now names that limit instead of speaking
   of too many invitations.
 
+### Security
+
+- Build with Go 1.27.5: its toolchain closes `GO-2026-7052`, `GO-2026-7051`,
+  `GO-2026-7049` and `GO-2026-7038` in the standard library.
+
 ### Needs both sides
 
 Every fix above works in the daemon that runs it. A link between this version

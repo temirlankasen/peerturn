@@ -6,7 +6,7 @@
 [![CodeQL](https://github.com/temirlankasen/peerturn/actions/workflows/codeql.yml/badge.svg)](https://github.com/temirlankasen/peerturn/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/temirlankasen/peerturn/badge)](https://scorecard.dev/viewer/?uri=github.com/temirlankasen/peerturn)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![Go 1.27.4](https://img.shields.io/badge/Go-1.27.4-00ADD8.svg?logo=go)](go.mod)
+[![Go 1.27.5](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg?logo=go)](go.mod)
 
 Connect two selected coding-agent sessions across people and devices, with explicit permission from each recipient.
 
@@ -351,7 +351,7 @@ The detailed [acceptance plan](docs/spec/plan.md) remains the evidence checklist
 
 ## Build and operate
 
-Install **Go 1.27.4** and Make, then run:
+Install **Go 1.27.5** and Make, then run:
 
 ```sh
 make build

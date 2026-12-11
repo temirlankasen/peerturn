@@ -1,6 +1,6 @@
-FROM golang:1.27.4@sha256:fe517acaa580cc7915457080f850c37e618b3c1e750f98b58fc6429b605147a1 AS build
+FROM golang:1.27.5@sha256:136941523eae697a27517a6ecc060bdb3638096779dc6159a0760eb4f784a0cd AS build
 WORKDIR /src
-RUN test "$(go env GOVERSION)" = "go1.27.4"
+RUN test "$(go env GOVERSION)" = "go1.27.5"
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
