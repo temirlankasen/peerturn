@@ -16,7 +16,9 @@ import (
 	"github.com/temirlankasen/peerturn/internal/store"
 )
 
-func recoveryJoin(t *testing.T, local, remote *Daemon) *joiningInvite {
+// recoveryInvitation is an invitation of remote for local's relay that no
+// relay has been told about.
+func recoveryInvitation(t *testing.T, local, remote *Daemon) (invite.Link, invite.Descriptor) {
 	t.Helper()
 	now := unixNow()
 	descriptor := invite.Descriptor{Version: 1, Inviter: remote.state.Chain, ForwardScope: grant.Coauthor, ReturnScope: grant.Coauthor, RelayOrigin: local.state.RelayURL, NotBefore: now, ExpiresAt: now + 300, MaxUses: 1, PublisherManifestHash: previewManifest, EnrollmentVoucher: randomID() + randomID(), RoutingKey: remote.routingPublic(), MailboxKey: remote.routingPublic()}
@@ -25,12 +27,24 @@ func recoveryJoin(t *testing.T, local, remote *Daemon) *joiningInvite {
 		t.Fatal(err)
 	}
 	descriptor.InviteID = link.ID()
+	return link, descriptor
+}
+
+func recoveryLink(t *testing.T, local, remote *Daemon) string {
+	t.Helper()
+	link, _ := recoveryInvitation(t, local, remote)
+	return link.SecretURL()
+}
+
+func recoveryJoin(t *testing.T, local, remote *Daemon) *joiningInvite {
+	t.Helper()
+	link, descriptor := recoveryInvitation(t, local, remote)
 	returned, err := local.issueGrant(remote.cert)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Grant issuance samples the clock independently and can cross a second.
-	now = unixNow()
+	now := unixNow()
 	claim := invite.Claim{Version: 1, InviteID: link.ID(), ClaimID: base64.RawURLEncoding.EncodeToString(make([]byte, 16)), Claimant: local.state.Chain, Audience: remote.cert.Binding, RequestedScope: grant.Coauthor, ReturnGrant: returned, RoutingKey: local.routingPublic(), MailboxKey: local.routingPublic(), NotBefore: now, ExpiresAt: descriptor.ExpiresAt}
 	packet, err := invite.CreateClaim(link, descriptor, claim, local.signingKey(), 1, now)
 	if err != nil {

@@ -268,12 +268,14 @@ func saveState(dir string, sealer store.Sealer, state clientState, initial bool)
 		return err
 	}
 	defer clear(raw)
-	if len(raw) > journalLimit {
-		return fault.New(store.Backpressure)
-	}
 	sealed, err := sealer.Seal(journalAAD, raw)
 	if err != nil {
 		return err
+	}
+	// The loader, here and in 0.2.2, bounds the sealed file, so that is what
+	// must fit. Refusing before the replacement keeps the previous journal.
+	if len(sealed) > journalLimit {
+		return fault.New(store.Backpressure)
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {

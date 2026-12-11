@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"errors"
+	"fmt"
 
 	"github.com/temirlankasen/peerturn/internal/codec"
 	"github.com/temirlankasen/peerturn/internal/envelope"
@@ -115,6 +116,11 @@ func (d *Daemon) send(ctx context.Context, r localipc.Request) (any, error) {
 	if !p.HelloSent || !p.HelloReceived {
 		return nil, localipc.NewError("waiting_inviter", "waiting_inviter")
 	}
+	if parent != nil {
+		if err := d.checkHops(p, parent.Hop); err != nil {
+			return nil, err
+		}
+	}
 	reserved, err := d.makePacket(id, p, kind, r.Body, parent)
 	if err != nil {
 		return nil, err
@@ -138,6 +144,19 @@ func (d *Daemon) send(ctx context.Context, r localipc.Request) (any, error) {
 		return nil, err
 	}
 	return receipt, nil
+}
+
+// checkHops names the chain limit; the store would refuse the same reply with
+// a code whose general text speaks of invitations.
+func (d *Daemon) checkHops(p *peerState, parentHop uint64) error {
+	g, _, err := d.outgoing(p)
+	if err != nil {
+		return err
+	}
+	if parentHop < g.Limits.MaxHops {
+		return nil
+	}
+	return localipc.Explain("budget_exceeded", "budget_exceeded", fmt.Sprintf("This reply chain reached its limit of %d hops and nothing was sent. Send a new message instead of a reply.", g.Limits.MaxHops))
 }
 
 func (d *Daemon) incomingGrant(p *peerState) (grant.Grant, error) {
@@ -258,7 +277,7 @@ func (d *Daemon) recoverInbound(ctx context.Context, r *reservedPacket, p *peerS
 	if err != nil {
 		return d.rejectSlot(ctx, r.MailboxSeq, incoming, err)
 	}
-	_, err = d.db.InboxCommit(ctx, store.InboxRequest{Packet: incoming, Mailbox: d.mailbox(), MailboxSeq: r.MailboxSeq, GrantID: g.GrantID, Open: d.openOptionsFor(p, signed), Receipt: func(payload protocol.ReceiptPayload) ([]byte, error) {
+	_, err = d.db.InboxCommit(ctx, store.InboxRequest{Packet: incoming, Mailbox: d.mailbox(), MailboxSeq: r.MailboxSeq, GrantID: g.GrantID, Open: d.openOptionsFor(p, signed), Hold: true, Receipt: func(payload protocol.ReceiptPayload) ([]byte, error) {
 		if payload.MessageID != r.Inbound.Header.MessageID {
 			return nil, fault.New(fault.Conflict)
 		}

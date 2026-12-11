@@ -46,6 +46,9 @@ func (d *Daemon) createInvite(ctx context.Context, r localipc.Request) (any, err
 	if d.activeInvites() >= 32 {
 		return nil, fault.New(fault.BudgetExceeded)
 	}
+	if err = d.journalRoom(); err != nil {
+		return nil, err
+	}
 	mode, err := d.inviteAdmission(ctx)
 	if err != nil {
 		return nil, err
@@ -202,6 +205,9 @@ func (d *Daemon) joinWithCapability(ctx context.Context, raw, capability string)
 	}
 	if d.activeJoins() >= 32 {
 		return nil, fault.New(fault.BudgetExceeded)
+	}
+	if err = d.journalRoom(); err != nil {
+		return nil, err
 	}
 	remote, err := networkCall(ctx, d, func() (relayclient.Invite, error) { return d.relay.GetInvite(ctx, link.ID()) })
 	if err != nil {

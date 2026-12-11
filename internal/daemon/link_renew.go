@@ -197,6 +197,11 @@ func (d *Daemon) recheckParked(ctx context.Context, p *peerState) error {
 			}
 			for _, r := range results {
 				progress = progress || r.Stage != string(fault.SequenceGap)
+				// A promotion of other than live input over a window, or into a
+				// full queue, is refused here.
+				if line, counted := d.noteRefusal(peerID(p.Chain), r); counted {
+					d.logger().Warn(line, "peer", shortID(peerID(p.Chain)), "message", r.MessageID, "code", r.Reason)
+				}
 			}
 		}
 		if !progress || p.PriorIncoming == "" {

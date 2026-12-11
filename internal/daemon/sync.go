@@ -223,7 +223,7 @@ func (d *Daemon) receive(ctx context.Context, packet protocol.EncryptedPacket, s
 		return d.rejectSlot(ctx, seq, raw, fault.New(fault.NeedsVerify))
 	}
 	var verified protocol.MessagePayload
-	handled, err := d.acceptHandshake(ctx, peer, packet, seq, &verified)
+	handled, err := d.acceptHandshake(ctx, peer, packet, seq, &verified, unixNow())
 	if handled || err != nil {
 		if err == nil {
 			return nil
@@ -236,7 +236,7 @@ func (d *Daemon) receive(ctx context.Context, packet protocol.EncryptedPacket, s
 		return d.rejectSlot(ctx, seq, raw, err)
 	}
 	if verified.Kind == protocol.Receipt {
-		_, commitErr := d.db.InboxCommit(ctx, store.InboxRequest{Packet: raw, Mailbox: d.mailbox(), MailboxSeq: seq, GrantID: g.GrantID, Open: d.openOptionsFor(peer, signed)})
+		custody, commitErr := d.db.InboxCommit(ctx, store.InboxRequest{Packet: raw, Mailbox: d.mailbox(), MailboxSeq: seq, GrantID: g.GrantID, Open: d.openOptionsFor(peer, signed)})
 		if commitErr != nil {
 			return d.rejectSlot(ctx, seq, raw, commitErr)
 		}
@@ -246,7 +246,11 @@ func (d *Daemon) receive(ctx context.Context, packet protocol.EncryptedPacket, s
 		if recheckErr := d.recheckParked(ctx, peer); recheckErr != nil {
 			return recheckErr
 		}
-		if renewErr := d.renewLink(ctx, peer, signed); renewErr != nil {
+		// A refused receipt is lost evidence, not a lost message, and not use of
+		// the link.
+		if custody.Stage == store.StageRejected {
+			d.logger().Warn("receipt rejected", "peer", shortID(id), "seq", verified.SenderSeq, "code", custody.Reason)
+		} else if renewErr := d.renewLink(ctx, peer, signed); renewErr != nil {
 			return renewErr
 		}
 		return d.refreshPeerRevocations(ctx)
@@ -254,7 +258,7 @@ func (d *Daemon) receive(ctx context.Context, packet protocol.EncryptedPacket, s
 	// The builder is invoked only after admission passes. Its journal reservation
 	// makes the exact receipt recoverable if custody commits before a crash.
 	var buildErr error
-	_, err = d.db.InboxCommit(ctx, store.InboxRequest{Packet: raw, Mailbox: d.mailbox(), MailboxSeq: seq, GrantID: g.GrantID, Open: d.openOptionsFor(peer, signed), Receipt: func(receipt protocol.ReceiptPayload) ([]byte, error) {
+	custody, err := d.db.InboxCommit(ctx, store.InboxRequest{Packet: raw, Mailbox: d.mailbox(), MailboxSeq: seq, GrantID: g.GrantID, Open: d.openOptionsFor(peer, signed), Hold: true, Receipt: func(receipt protocol.ReceiptPayload) ([]byte, error) {
 		body, encodeErr := codec.Canonical(receipt)
 		if encodeErr != nil {
 			buildErr = encodeErr
@@ -276,10 +280,9 @@ func (d *Daemon) receive(ctx context.Context, packet protocol.EncryptedPacket, s
 		buildErr = d.save()
 		return wire, buildErr
 	}})
-	// Only an admitted packet is use of the link that renews its grant.
-	admitted := err == nil
-	if admitted {
-		d.logger().Info("message admitted", "peer", shortID(id), "message", verified.MessageID, "kind", verified.Kind, "seq", verified.SenderSeq)
+	// Only a packet taken into custody is use of the link that renews its grant.
+	admitted := err == nil && d.noteCustody(id, verified, custody)
+	if err == nil {
 		if seenErr := d.markSeen(peer); seenErr != nil {
 			return seenErr
 		}

@@ -20,14 +20,24 @@ func (s *Store) PendingRoute(ctx context.Context, route envelope.Routing, limit 
 	if limit <= 0 || limit > 100 {
 		return nil, failure(fault.InvalidEncoding)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT i.id,i.grant_id,i.body,i.route,i.state,i.conversation_id,i.parent_id,i.budget_id,i.hop FROM inbox i JOIN grants g ON g.id=i.grant_id WHERE i.state='pending' AND i.lane='data' AND i.route=? AND i.expires_at>? AND g.revoked=0 AND g.expires_at>? AND g.epoch=i.epoch ORDER BY i.created_at,i.id LIMIT ?`, route, s.clock().Unix(), s.clock().Unix(), limit)
+	return s.pendingEntries(ctx, nil, `SELECT i.id,i.grant_id,i.body,i.route,i.state,i.conversation_id,i.parent_id,i.budget_id,i.hop FROM inbox i JOIN grants g ON g.id=i.grant_id WHERE i.state='pending' AND i.lane='data' AND i.route=? AND i.expires_at>? AND g.revoked=0 AND g.expires_at>? AND g.epoch=i.epoch ORDER BY i.created_at,i.id LIMIT ?`, route, s.clock().Unix(), s.clock().Unix(), limit)
+}
+
+// pendingEntries reads selected rows. With a cursor it also reads each row's
+// place in a walk over channel heads and keeps the last.
+func (s *Store) pendingEntries(ctx context.Context, cursor *LiveCursor, query string, args ...any) ([]InboxEntry, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, failure(StorageUnavailable)
 	}
 	var items []InboxEntry
 	for rows.Next() {
 		var item InboxEntry
-		if err = rows.Scan(&item.MessageID, &item.GrantID, &item.Body, &item.Routing, &item.State, &item.ConversationID, &item.ParentID, &item.BudgetID, &item.Hop); err != nil {
+		into := []any{&item.MessageID, &item.GrantID, &item.Body, &item.Routing, &item.State, &item.ConversationID, &item.ParentID, &item.BudgetID, &item.Hop}
+		if cursor != nil {
+			into = append(into, &cursor.CreatedAt, &cursor.Channel)
+		}
+		if err = rows.Scan(into...); err != nil {
 			break
 		}
 		items = append(items, item)

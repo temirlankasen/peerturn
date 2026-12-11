@@ -79,11 +79,11 @@ func TestInviteAndRevokeAbortTogether(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := s.ConsumeInvite(t.Context(), inviteID, "AAAAAAAAAAAAAAAAAAAAAQ", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", []byte("grant result"), 10); !errors.Is(err, injected) {
+	if _, err := s.ConsumeInvite(t.Context(), inviteID, "AAAAAAAAAAAAAAAAAAAAAQ", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", []byte("grant result"), 10, 10); !errors.Is(err, injected) {
 		t.Fatalf("wrong invite abort: %v", err)
 	}
 	s.abort = nil
-	if _, err := s.ConsumeInvite(t.Context(), inviteID, "AAAAAAAAAAAAAAAAAAAAAg", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", []byte("second winner"), 10); err != nil {
+	if _, err := s.ConsumeInvite(t.Context(), inviteID, "AAAAAAAAAAAAAAAAAAAAAg", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", []byte("second winner"), 10, 10); err != nil {
 		t.Fatalf("partial invite winner: %v", err)
 	}
 }

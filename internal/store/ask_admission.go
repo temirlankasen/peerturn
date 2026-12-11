@@ -89,6 +89,16 @@ func (s *Store) checkAskAdmission(ctx context.Context, tx *sql.Tx, r AskAdmissio
 	if b.TurnWindowStart > r.Now || b.TurnsInTenMinutes >= g.Limits.MaxTurnsPerTenMinutes {
 		return a, b, failure(fault.BudgetExceeded)
 	}
+	// The fixed window above counts what was charged; turns handed out in
+	// the last ten minutes may have been charged in the window before. The
+	// shared limit holds over both, as for a live handoff.
+	turns, err := sessionTurns(ctx, tx, g.Issuer, r.AttemptID, r.Now)
+	if err != nil {
+		return a, b, err
+	}
+	if turns >= g.Limits.MaxTurnsPerTenMinutes {
+		return a, b, failure(fault.BudgetExceeded)
+	}
 	return a, b, s.askControlCapacity(ctx, tx, g, r.NotificationGrantID, r.Now)
 }
 

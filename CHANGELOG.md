@@ -4,6 +4,96 @@ Notable user-facing changes will be recorded here, following [Keep a Changelog](
 
 ## Unreleased
 
+## [0.2.4-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.4-preview) — 2026-12-11
+
+### Fixed
+
+- An onboarding that gets no reply no longer keeps the daemon syncing every
+  two seconds, or holds the peer against a new link, past the life of the
+  packet it waits for or sends; an expired hello or answer is not sent. The
+  record that admits a late hello or answer stays, without network traffic,
+  until the grant that would sign it expires.
+- A late but valid hello or answer is no longer lost: a pause between the
+  check and the signature cannot stretch a packet past what the other side
+  waits for, and an inviter that lost the relay's receipt for its hello
+  completes the link when the answer arrives, also when an earlier release had
+  already recorded that answer. A relay whose clock runs ahead no longer ends such a
+  claim early. Revoking an invitation or unbinding the session still ends
+  everything.
+- The local journal is never written larger than it can be read back, by this
+  release or an earlier one. When it has no room left for another invitation or join
+  with the exchanges already open, the new one is refused with `backpressure`
+  before anything changes, and existing links keep working.
+- A join that only waits for a late hello no longer rewrites its grant every
+  cycle, and a join replaced by a new link to the same session is dropped.
+- An invitation whose claim the inviter accepted in its last seconds no longer
+  fails when the single-use decision is stored after it expired. The decision
+  was refused as expired, the inviter's hello, valid for another message
+  lifetime, was never sent and the joiner waited for ever. The expiry is now
+  decided at the last second the claim could have been accepted; a revoked
+  invitation and a claim first seen after the expiry are still refused.
+- A message over a grant limit is no longer silently lost. The receiver
+  consumed it, the relay deleted it and the sender read that it still waited:
+  an ordinary conversation passing 20 turns in 10 minutes lost 11 of 109
+  messages. A coauthor message over a rate or turn limit is now stored by the
+  receiver as held: `peer_inbox` and `peerturn inbox` list it with routing
+  `held`, and say that no turn has started for it. Every turn the agent gets
+  now passes all limits of the grant at the moment it starts, counted over
+  what was already handed out (5 at once, 10 a minute, 20 turns in 10 minutes
+  by default, the session's turns shared with `ask` responder runs), in the
+  sender's order: nothing overtakes a held message, and what the same sender
+  sends behind it is held too. Another sender's mail is never stuck behind
+  it, however much one sender has waiting. An agent back from an absence no
+  longer gets everything that arrived meanwhile at once. A restart keeps
+  what is held. Held messages count in the link's queue (256 messages, 8 MiB);
+  a full queue refuses as before, logged as `message rejected: queue full`
+  and counted in the receiver's `status`. The limits themselves are
+  unchanged; other kinds over a limit are refused as before. **The receiver
+  does the holding: a receiver on 0.2.2 or 0.2.3 still drops what exceeds its
+  limit and its sender is not told. See "Needs both sides" below.**
+- The inbox page keeps its 0.2.2 shape; `routing` has one new value, `held`.
+  A 0.2.2 `peerturn inbox` or MCP server beside this daemon reads such a page
+  and acknowledges nothing for it. The explanation is added by this version's
+  clients only: `peer_inbox` returns it as a second text block after the page,
+  and `peerturn inbox` prints it on stderr, so stdout stays one JSON page.
+  Scripts that act on `routing` should treat `held` like `live`: input for a
+  turn that has not started.
+- Going back to 0.2.2 while messages are held: 0.2.2 lists them in
+  `peer_inbox` but never starts a turn for them, and revokes and expires them
+  like any stored message; once this version runs again they start in order
+  within the limits. Messages 0.2.2 accepts in between start before them, and
+  without the limits at handoff. Do not go back while `status` shows messages
+  held by the grant limit. This way back was tested against 0.2.2 only;
+  0.2.3 stores and hands out input exactly as 0.2.2 does, so the same applies
+  to it, but that is not tested separately.
+- `status` and `peers` no longer claim that unconfirmed messages were not
+  fetched. Once the peer confirms a later message, the earlier unconfirmed ones
+  are reported as of unknown outcome (`passed_over`), also against a 0.2.2
+  receiver: it may have refused them, or they ran and the confirmation was
+  lost. Nothing advises sending them again, because a copy starts a second
+  turn; check with the other side. The receiver reports `held_by_limit` and
+  `refused_by_limit`.
+- A reply past the 8-hop chain limit now names that limit instead of speaking
+  of too many invitations.
+
+### Needs both sides
+
+Every fix above works in the daemon that runs it. A link between this version
+and an older one gets only what its newer side can do alone:
+
+- A message over a grant limit is held only by a receiver on 0.2.4. Towards a
+  receiver on 0.2.2 or 0.2.3 nothing changed: it still drops more than 20
+  automatic turns in 10 minutes, a burst of more than five messages and more
+  than 10 in a minute. The receiver sends no refusal back; a 0.2.4 sender's
+  `status` can only report the earlier unconfirmed messages as of unknown
+  outcome (`passed_over`). A conversation in both directions needs both sides
+  upgraded.
+- The onboarding fixes (late hello or answer, waiting join, expiry of the
+  single-use decision) act on the side that has them. An invitation between a
+  0.2.4 side and an older one keeps the older side's behaviour on its half.
+- The `status` and `peers` wording about unconfirmed messages and the hop-limit
+  message are local and need nothing from the other side.
+
 ## [0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview) — 2026-12-10
 
 ### Fixed

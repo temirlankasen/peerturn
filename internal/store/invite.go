@@ -37,7 +37,13 @@ func (s *Store) CreateInvite(ctx context.Context, id string, expiresAt int64) er
 // ConsumeInvite is the inviter-local authority after M1a OpenClaim verification.
 // It serializes the M1a single-use decision, retaining the original encrypted result
 // even after expiry/revoke so a lost response cannot cause a second grant.
-func (s *Store) ConsumeInvite(ctx context.Context, id, claimID, digest string, result []byte, now int64) ([]byte, error) {
+//
+// now is the real time of this call and is the only time recorded with the claim.
+// acceptedAt is the latest moment the caller accepted the claim, and only the
+// invitation's expiry is decided at it: a claim accepted in time can be consumed
+// after the invitation expired, while one first seen late is still refused. A caller
+// that accepts the claim at this very call passes the same time twice.
+func (s *Store) ConsumeInvite(ctx context.Context, id, claimID, digest string, result []byte, now, acceptedAt int64) ([]byte, error) {
 	var output []byte
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		var expiry int64
@@ -68,7 +74,7 @@ func (s *Store) ConsumeInvite(ctx context.Context, id, claimID, digest string, r
 		if revoked {
 			state = state.Revoke()
 		}
-		_, output, err = state.Consume(id, claimID, digest, result, now)
+		_, output, err = state.Consume(id, claimID, digest, result, acceptedAt)
 		if err != nil || exists {
 			return err
 		}

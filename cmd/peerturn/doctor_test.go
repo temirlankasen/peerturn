@@ -28,7 +28,7 @@ func TestRenderDoctorShowsFactsThenActions(t *testing.T) {
 		"✓ session certificate valid until",
 		"✓ link 8cf596afb8df… connected · renews by use, lapses",
 		"offline (PeerTurn 0.2.0-preview, seen 2 d ago)",
-		"1 message(s) waiting at the relay since",
+		"1 message(s) unconfirmed since",
 		"✗ 1 delivery(ies) in doubt",
 		"Do next:\n  • Session not bound",
 		"  • 1 delivery(ies) in doubt (6b15d792af0d): decide with peerturn delivery resolve ID --sent or --not-sent.",

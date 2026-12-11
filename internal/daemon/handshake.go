@@ -41,11 +41,18 @@ func (d *Daemon) handshakePacket(p *peerState, hello handshake) (protocol.Encryp
 // handshakePacketTTL bounds how long the relay keeps the packet; a heartbeat
 // to an absent peer must not pile up for a week.
 func (d *Daemon) handshakePacketTTL(p *peerState, hello handshake, ttl int64) (protocol.EncryptedPacket, error) {
-	cert, err := identity.VerifyChain(p.Chain, identity.RootFingerprint(p.Chain.RootPublicKey), unixNow())
+	return d.handshakePacketAt(p, hello, ttl, unixNow())
+}
+
+// handshakePacketAt lets the packet live from now. A caller that admitted
+// something passes the clock read its checks used, so a pause between the
+// check and the signature cannot stretch the packet's life.
+func (d *Daemon) handshakePacketAt(p *peerState, hello handshake, ttl, now int64) (protocol.EncryptedPacket, error) {
+	cert, err := identity.VerifyChain(p.Chain, identity.RootFingerprint(p.Chain.RootPublicKey), now)
 	if err != nil {
 		return protocol.EncryptedPacket{}, err
 	}
-	g, err := grant.Verify(p.Outgoing, cert, d.cert, 1, unixNow())
+	g, err := grant.Verify(p.Outgoing, cert, d.cert, 1, now)
 	if err != nil {
 		return protocol.EncryptedPacket{}, err
 	}
@@ -56,7 +63,6 @@ func (d *Daemon) handshakePacketTTL(p *peerState, hello handshake, ttl int64) (p
 	if err != nil {
 		return protocol.EncryptedPacket{}, err
 	}
-	now := unixNow()
 	id := randomID()
 	expiry := min(now+ttl, g.ExpiresAt)
 	m := protocol.MessagePayload{MessageID: id, FromSession: d.cert.SessionID, FromSessionEpoch: d.cert.SessionEpoch, ToSession: cert.SessionID, ToSessionEpoch: cert.SessionEpoch, SenderSeq: 1, GrantID: g.GrantID, GrantEpoch: 1, GrantHash: grant.Hash(p.Outgoing), Kind: protocol.GrantUpdate, BodyUTF8: string(body), CreatedAt: now, ExpiresAt: expiry, ConversationID: randomID(), BudgetID: randomID()}
@@ -70,7 +76,9 @@ func (d *Daemon) handshakePacketTTL(p *peerState, hello handshake, ttl int64) (p
 
 // Bootstrap is a separate typed control restricted to a locally approved pending
 // invitation. It cannot become message admission, model input, or arbitrary grants.
-func (d *Daemon) acceptHandshake(ctx context.Context, p *peerState, packet protocol.EncryptedPacket, seq uint64, verified *protocol.MessagePayload) (bool, error) {
+// now is one clock read for every check that admits the packet; an answer
+// created here lives from that same read.
+func (d *Daemon) acceptHandshake(ctx context.Context, p *peerState, packet protocol.EncryptedPacket, seq uint64, verified *protocol.MessagePayload, now int64) (bool, error) {
 	aad, err := packet.Header.Canonical()
 	if err != nil {
 		return false, err
@@ -79,7 +87,7 @@ func (d *Daemon) acceptHandshake(ctx context.Context, p *peerState, packet proto
 	if err != nil {
 		return false, err
 	}
-	cert, err := identity.VerifyChain(p.Chain, identity.RootFingerprint(p.Chain.RootPublicKey), unixNow())
+	cert, err := identity.VerifyChain(p.Chain, identity.RootFingerprint(p.Chain.RootPublicKey), now)
 	if err != nil {
 		return false, err
 	}
@@ -96,11 +104,11 @@ func (d *Daemon) acceptHandshake(ctx context.Context, p *peerState, packet proto
 	if m.Kind != protocol.GrantUpdate {
 		return false, nil
 	}
-	if signed.Header != packet.Header || m.Validate() != nil || packet.Header.DstMailbox != d.mailbox() || packet.Header.RoutePermitID != routePermit(p.RoutingKey) || m.MessageID != packet.Header.MessageID || m.ExpiresAt != packet.Header.ExpiresAt || m.FromSession != cert.SessionID || m.FromSessionEpoch != cert.SessionEpoch || m.ToSession != d.cert.SessionID || m.ToSessionEpoch != d.cert.SessionEpoch || packet.Header.RecipientKeyEpoch != d.cert.KeyEpoch || m.CreatedAt > unixNow() || m.ExpiresAt <= unixNow() {
+	if signed.Header != packet.Header || m.Validate() != nil || packet.Header.DstMailbox != d.mailbox() || packet.Header.RoutePermitID != routePermit(p.RoutingKey) || m.MessageID != packet.Header.MessageID || m.ExpiresAt != packet.Header.ExpiresAt || m.FromSession != cert.SessionID || m.FromSessionEpoch != cert.SessionEpoch || m.ToSession != d.cert.SessionID || m.ToSessionEpoch != d.cert.SessionEpoch || packet.Header.RecipientKeyEpoch != d.cert.KeyEpoch || m.CreatedAt > now || m.ExpiresAt <= now {
 		return true, invalidHandshake()
 	}
 	incoming := p.incomingFor(m.GrantHash)
-	g, err := grant.Verify(incoming, d.cert, cert, 1, unixNow())
+	g, err := grant.Verify(incoming, d.cert, cert, 1, now)
 	if err != nil {
 		return true, err
 	}
@@ -130,10 +138,10 @@ func (d *Daemon) acceptHandshake(ctx context.Context, p *peerState, packet proto
 		return true, err
 	}
 	if j := d.state.Joining[hello.InviteID]; j != nil {
-		if peerID(j.Descriptor.Inviter) != peerID(p.Chain) || hello.ClaimID != j.Claim.ClaimID || hello.ReturnGrantHash != grant.Hash(j.Claim.ReturnGrant) || hello.ForwardGrant == "" {
+		if j.Terminal || peerID(j.Descriptor.Inviter) != peerID(p.Chain) || hello.ClaimID != j.Claim.ClaimID || hello.ReturnGrantHash != grant.Hash(j.Claim.ReturnGrant) || hello.ForwardGrant == "" {
 			return true, invalidHandshake()
 		}
-		forward, verifyErr := grant.Verify(hello.ForwardGrant, cert, d.cert, 1, unixNow())
+		forward, verifyErr := grant.Verify(hello.ForwardGrant, cert, d.cert, 1, now)
 		if verifyErr != nil {
 			return true, verifyErr
 		}
@@ -151,7 +159,7 @@ func (d *Daemon) acceptHandshake(ctx context.Context, p *peerState, packet proto
 			if err = d.db.RaiseReplayFloor(ctx, cert.Binding, d.cert.Binding, hello.NextSeq-min(hello.NextSeq, 1)); err != nil {
 				return true, err
 			}
-			ack, ackErr := d.handshakePacket(p, handshake{InviteID: hello.InviteID, ClaimID: hello.ClaimID, ReturnGrantHash: grant.Hash(j.Claim.ReturnGrant), Hello: true})
+			ack, ackErr := d.handshakePacketAt(p, handshake{InviteID: hello.InviteID, ClaimID: hello.ClaimID, ReturnGrantHash: grant.Hash(j.Claim.ReturnGrant), Hello: true}, messageTTL, now)
 			if ackErr != nil {
 				return true, ackErr
 			}
@@ -167,13 +175,15 @@ func (d *Daemon) acceptHandshake(ctx context.Context, p *peerState, packet proto
 			d.logger().Info("link established", "peer", shortID(peerID(p.Chain)), "role", "joiner")
 		}
 	} else if i := d.state.Issued[hello.InviteID]; i != nil && i.Claim != nil {
-		if peerID(i.Claim.Claimant) != peerID(p.Chain) || hello.ClaimID != i.Claim.ClaimID || hello.ReturnGrantHash != grant.Hash(i.Claim.ReturnGrant) || hello.ForwardGrant != "" {
+		if i.Terminal || replaced(p, i) || peerID(i.Claim.Claimant) != peerID(p.Chain) || hello.ClaimID != i.Claim.ClaimID || hello.ReturnGrantHash != grant.Hash(i.Claim.ReturnGrant) || hello.ForwardGrant != "" {
 			return true, invalidHandshake()
 		}
 		if err = d.db.RaiseReplayFloor(ctx, cert.Binding, d.cert.Binding, hello.NextSeq-min(hello.NextSeq, 1)); err != nil {
 			return true, err
 		}
-		p.HelloReceived = true
+		// The claimant can answer only a hello it holds, so a valid answer also
+		// proves the hello was delivered, even if the relay's receipt was lost.
+		p.HelloReceived, p.HelloSent, i.Sent = true, true, true
 		if err = d.save(); err != nil {
 			return true, err
 		}

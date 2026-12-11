@@ -121,7 +121,16 @@ func renderPeer(p daemon.Peer, now int64) string {
 		parts = append(parts, "presence unknown (peer older than 0.2.0 or never heard from)")
 	}
 	if p.WaitingOnRelay > 0 {
-		parts = append(parts, fmt.Sprintf("%d message(s) waiting at the relay since %s", p.WaitingOnRelay, atLabel(p.WaitingSince)))
+		parts = append(parts, fmt.Sprintf("%d message(s) unconfirmed since %s", p.WaitingOnRelay, atLabel(p.WaitingSince)))
+	}
+	if p.PassedOver > 0 {
+		parts = append(parts, fmt.Sprintf("%d with unknown outcome since %s", p.PassedOver, atLabel(p.PassedOverSince)))
+	}
+	if p.HeldByLimit > 0 {
+		parts = append(parts, fmt.Sprintf("%d incoming waiting for the grant limit", p.HeldByLimit))
+	}
+	if p.RefusedByLimit > 0 {
+		parts = append(parts, fmt.Sprintf("%d incoming refused by the grant limit or a full queue since the daemon started", p.RefusedByLimit))
 	}
 	return strings.Join(parts, " · ")
 }

@@ -92,27 +92,31 @@ func TestSentInvitationAwaitsTheClaimantsHello(t *testing.T) {
 	}
 }
 
-// Review С1-Д1: the claimant answers the inviter's hello as late as that
-// hello's expiry, and the answer lives one more message lifetime. The claim
-// is pruned only after that; without its hello on record, after the bound
-// the invitation gives: its expiry plus two message lifetimes.
+// Review С1-Д1 and SLF-7952 №2: the claim is the proof that admits the
+// claimant's answer, and the forward grant must sign that answer. So the claim
+// stays until that grant expires; one whose grant cannot be read stays for the
+// longest a grant signed before the invitation expired can last.
 func TestSentInvitationPrunedOnceItsHelloCannotArrive(t *testing.T) {
 	start := time.Now().Unix()
-	a, _, hello := claimedRelink(t, start)
-	a.state.Issued["unrecorded"] = &issuedInvite{Sent: true, Descriptor: invite.Descriptor{ExpiresAt: start + 60}, Claim: a.state.Issued["relink"].Claim}
+	a, _, _ := claimedRelink(t, start)
+	forward, err := grant.Authenticate(a.state.Issued["relink"].ForwardGrant, a.cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.state.Issued["unreadable"] = &issuedInvite{Sent: true, Descriptor: invite.Descriptor{ExpiresAt: start + 60}, Claim: a.state.Issued["relink"].Claim}
 	for _, test := range []struct {
 		id   string
 		last int64
 	}{
-		{"relink", hello.Header.ExpiresAt + messageTTL},
-		{"unrecorded", start + 60 + 2*messageTTL},
+		{"relink", forward.ExpiresAt},
+		{"unreadable", start + 60 + grant.MaxLifetime},
 	} {
 		atClock(t, test.last-1)
 		if err := a.pruneOnboarding(); err != nil {
 			t.Fatal(err)
 		}
 		if a.state.Issued[test.id] == nil {
-			t.Fatalf("%s: claim pruned while its answer could still arrive", test.id)
+			t.Fatalf("%s: claim pruned while its answer could still be valid", test.id)
 		}
 		atClock(t, test.last)
 		if err := a.pruneOnboarding(); err != nil {

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/temirlankasen/peerturn/internal/fault"
 	"github.com/temirlankasen/peerturn/internal/grant"
 	"github.com/temirlankasen/peerturn/internal/protocol"
 )
@@ -24,7 +25,7 @@ type recordRow struct {
 // The lifetime table in the delivery report lists these rows.
 func TestRecordsOutliveTheirLatestPacket(t *testing.T) {
 	for _, build := range []func(*testing.T, int64) recordRow{
-		claimWithHelloRow, claimWithoutHelloRow, joinAwaitingHelloRow, unsentAnswerRow,
+		claimWithHelloRow, claimWithoutHelloRow, unsentHelloRow, joinAwaitingHelloRow, unsentAnswerRow,
 		parkedMessageRow, incomingGrantRow, priorGrantRow,
 	} {
 		start := time.Now().Unix()
@@ -38,26 +39,89 @@ func TestRecordsOutliveTheirLatestPacket(t *testing.T) {
 	}
 }
 
-// The joiner answers the inviter's hello as late as it expires; the answer
-// then lives a message lifetime.
+// The claimant's answer to a hello is built when it fetches the hello, as late
+// as that hello expires, and lives a message lifetime of its own. The claim
+// has to outlive the real answer to the real latest hello: the hello of a
+// claim accepted in the invitation's last second, taken in its last second.
 func claimWithHelloRow(t *testing.T, start int64) recordRow {
-	a, _, hello := claimedRelink(t, start)
-	return recordRow{"sent invitation awaiting the answer", hello.Header.ExpiresAt + messageTTL, issuedUsable(a, "relink")}
+	a, b, _ := claimedRelink(t, start)
+	hello := lastSecondHello(t, a, b)
+	answer := answerAtLastSecond(t, b, hello)
+	a.state.Issued["relink"].Response = &hello
+	return recordRow{"sent invitation awaiting the answer", answer.Header.ExpiresAt, issuedUsable(a, "relink")}
 }
 
-// A claim is accepted before its invitation expires, so its hello is built
-// by then and the answer to it ends within two message lifetimes after.
+// A claim is accepted before its invitation expires, so its hello is built by
+// then even when the record of it is gone, and the answer ends within two
+// message lifetimes after.
 func claimWithoutHelloRow(t *testing.T, start int64) recordRow {
-	a, _, _ := claimedRelink(t, start)
+	a, b, _ := claimedRelink(t, start)
+	answer := answerAtLastSecond(t, b, lastSecondHello(t, a, b))
 	a.state.Issued["relink"].Response = nil
-	return recordRow{"sent invitation without its hello on record", start + 60 + 2*messageTTL, issuedUsable(a, "relink")}
+	return recordRow{"sent invitation without its hello on record", answer.Header.ExpiresAt, issuedUsable(a, "relink")}
+}
+
+// The hello of a claim accepted in the invitation's last second may still be
+// unsent after the invitation expires; it is sent, and its record kept, until
+// the hello itself expires. The row runs the sync that sends it, which is
+// what would end the invitation, before the maintenance that deletes it.
+func unsentHelloRow(t *testing.T, start int64) recordRow {
+	a, _, entry := unsentClaim(t, start)
+	return recordRow{"accepted claim with its hello unsent", entry.Response.Header.ExpiresAt, func(t *testing.T, at int64) bool {
+		atClock(t, at)
+		// The relay is offline, so the sync fails and keeps the record; only a
+		// verdict that the invitation expired would end it.
+		if err := a.syncInvites(t.Context()); err == nil {
+			t.Fatal("the offline relay accepted the hello")
+		}
+		if err := a.maintain(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return a.state.Issued[entry.Descriptor.InviteID] != nil
+	}}
 }
 
 // The inviter's hello is built before the invitation expires and lives a
-// message lifetime.
+// message lifetime. The row runs the onboarding sync as well as maintenance,
+// since the sync is what could make the join terminal.
 func joinAwaitingHelloRow(t *testing.T, start int64) recordRow {
-	_, b, _ := claimedRelink(t, start)
-	return recordRow{"join awaiting the inviter's hello", start + 60 + messageTTL, joiningUsable(b, "relink")}
+	a, b, _ := claimedRelink(t, start)
+	// The fixture's join is enrolled; the flag keeps the sync off the relay.
+	b.state.Enrolled = true
+	hello := lastSecondHello(t, a, b)
+	return recordRow{"join awaiting the inviter's hello", hello.Header.ExpiresAt, func(t *testing.T, at int64) bool {
+		atClock(t, at)
+		// An expired join is the record's end, not a failure of the sync.
+		if err := b.syncJoins(t.Context()); err != nil && !fault.IsCode(err, fault.Expired) {
+			t.Fatal(err)
+		}
+		if err := b.maintain(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return b.state.Joining["relink"] != nil
+	}}
+}
+
+// lastSecondHello is the latest hello a claim can get: built by a in the last
+// second its invitation is valid.
+func lastSecondHello(t *testing.T, a, b *Daemon) protocol.EncryptedPacket {
+	t.Helper()
+	atClock(t, a.state.Issued["relink"].Descriptor.ExpiresAt-1)
+	return relinkHello(t, a, b)
+}
+
+// answerAtLastSecond is what b builds when it takes the hello in the last
+// second the hello is valid.
+func answerAtLastSecond(t *testing.T, b *Daemon, hello protocol.EncryptedPacket) protocol.EncryptedPacket {
+	t.Helper()
+	atClock(t, hello.Header.ExpiresAt-1)
+	if err := b.receive(t.Context(), hello, 1); err != nil {
+		t.Fatal(err)
+	}
+	if b.state.Joining["relink"].Ack == nil {
+		t.Fatal("the inviter's hello produced no answer")
+	}
+	return *b.state.Joining["relink"].Ack
 }
 
 // An answer not yet handed to the relay is resent until it expires.

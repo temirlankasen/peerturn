@@ -30,16 +30,29 @@ func claimedRelink(t *testing.T, start int64) (*Daemon, *Daemon, protocol.Encryp
 	ap.HelloReceived, bp.HelloReceived = false, false
 	b.state.Sequences[peerID(a.state.Chain)] = 1
 	claim := invite.Claim{InviteID: "relink", ClaimID: "claim", Claimant: b.state.Chain, ReturnGrant: ap.Outgoing}
-	hello, err := a.handshakePacket(ap, handshake{InviteID: "relink", ClaimID: "claim", ForwardGrant: ap.Incoming, ReturnGrantHash: grant.Hash(ap.Outgoing), Hello: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.state.Issued["relink"] = &issuedInvite{Sent: true, Descriptor: invite.Descriptor{NotBefore: start - 10, ExpiresAt: start + 60}, Claim: &claim, Response: &hello}
+	hello := relinkHello(t, a, b)
+	a.state.Issued["relink"] = &issuedInvite{Sent: true, Descriptor: invite.Descriptor{NotBefore: start - 10, ExpiresAt: start + 60}, Claim: &claim, ForwardGrant: ap.Incoming, Response: &hello}
 	b.state.Joining["relink"] = &joiningInvite{Descriptor: invite.Descriptor{Inviter: a.state.Chain, ExpiresAt: start + 60}, Claim: claim, Claimed: true, Enrolled: true}
-	if err = a.save(); err != nil {
+	if err := a.save(); err != nil {
 		t.Fatal(err)
 	}
 	return a, b, hello
+}
+
+// relinkHello is the hello a builds for b's claim at the current test clock.
+func relinkHello(t *testing.T, a, b *Daemon) protocol.EncryptedPacket {
+	t.Helper()
+	return claimHello(t, a, b, "relink", "claim")
+}
+
+func claimHello(t *testing.T, a, b *Daemon, inviteID, claimID string) protocol.EncryptedPacket {
+	t.Helper()
+	ap := a.state.Peers[peerID(b.state.Chain)]
+	hello, err := a.handshakePacket(ap, handshake{InviteID: inviteID, ClaimID: claimID, ForwardGrant: ap.Incoming, ReturnGrantHash: grant.Hash(ap.Outgoing), Hello: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hello
 }
 
 // Review С1-Д1: the joiner answers the inviter's hello when it fetches it,

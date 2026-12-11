@@ -18,7 +18,7 @@ import (
 func (d *Daemon) syncJoins(ctx context.Context) error {
 	var result error
 	for _, j := range d.state.Joining {
-		if j.Terminal {
+		if j.Terminal || joinResting(j, unixNow()) {
 			continue
 		}
 		err := d.syncJoin(ctx, j)
@@ -32,6 +32,8 @@ func (d *Daemon) syncJoins(ctx context.Context) error {
 }
 
 func (d *Daemon) syncJoin(ctx context.Context, j *joiningInvite) error {
+	// The invitation's expiry ends a join that has not both its claim and the
+	// inviter's permit confirmed. One that has them waits for the hello.
 	if !j.Complete && (!j.Claimed || !j.Enrolled) && unixNow() >= j.Descriptor.ExpiresAt {
 		return fault.New(fault.Expired)
 	}
@@ -51,6 +53,9 @@ func (d *Daemon) syncJoin(ctx context.Context, j *joiningInvite) error {
 			}
 		}
 		if !j.AckSent && j.Ack != nil {
+			if unixNow() >= j.Ack.Header.ExpiresAt {
+				return fault.New(fault.Expired)
+			}
 			if _, err := networkCall(ctx, d, func() (relayclient.Receipt, error) { return d.relay.Send(ctx, *j.Ack) }); err != nil {
 				return err
 			}
@@ -147,15 +152,21 @@ func (d *Daemon) syncInvite(ctx context.Context, i *issuedInvite) error {
 	if err = d.publishInvite(ctx, i); err != nil {
 		return err
 	}
-	if unixNow() >= i.Descriptor.ExpiresAt {
+	return d.acceptClaim(ctx, i, link, *remote.ClaimPacket, unixNow())
+}
+
+// acceptClaim admits the claim read from the relay. now is the one clock read
+// that lets it in: the checks below use it, and so must the hello it creates.
+func (d *Daemon) acceptClaim(ctx context.Context, i *issuedInvite, link invite.Link, packet invite.ClaimPacket, now int64) error {
+	if now >= i.Descriptor.ExpiresAt {
 		i.publication = invitePublication{}
 		return fault.New(fault.Expired)
 	}
-	claim, err := invite.OpenClaim(link, i.Descriptor, *remote.ClaimPacket, d.key, "", 1, unixNow())
+	claim, err := invite.OpenClaim(link, i.Descriptor, packet, d.key, "", 1, now)
 	if err != nil {
 		return err
 	}
-	cert, err := identity.VerifyChain(claim.Claimant, claim.ClaimantFingerprint(), unixNow())
+	cert, err := identity.VerifyChain(claim.Claimant, claim.ClaimantFingerprint(), now)
 	if err != nil {
 		return err
 	}
@@ -166,7 +177,7 @@ func (d *Daemon) syncInvite(ctx context.Context, i *issuedInvite) error {
 	if err != nil {
 		return err
 	}
-	_, digest, err := invite.ClaimRef(link, *remote.ClaimPacket)
+	_, digest, err := invite.ClaimRef(link, packet)
 	if err != nil {
 		return err
 	}
@@ -174,7 +185,7 @@ func (d *Daemon) syncInvite(ctx context.Context, i *issuedInvite) error {
 	if !equalBytes(claim.RoutingKey, claim.MailboxKey) {
 		return invalidHandshake()
 	}
-	response, err := d.handshakePacket(p, handshake{InviteID: claim.InviteID, ClaimID: claim.ClaimID, ForwardGrant: forward, ReturnGrantHash: grantHash(claim.ReturnGrant), Hello: true})
+	response, err := d.handshakePacketAt(p, handshake{InviteID: claim.InviteID, ClaimID: claim.ClaimID, ForwardGrant: forward, ReturnGrantHash: grantHash(claim.ReturnGrant), Hello: true}, messageTTL, now)
 	if err != nil {
 		return err
 	}
@@ -215,7 +226,11 @@ func terminalOnboarding(err error, retained bool) bool {
 		}
 	}
 	if remote, ok := errors.AsType[*relayclient.Error](err); ok {
-		if remote.Status == 410 || remote.Code == "invalid_invite_proof" || remote.Code == "claim_reader_mismatch" {
+		// A retained exchange ends when its own packet expires on this clock;
+		// a relay running ahead, which calls that packet expired earlier, must
+		// not make it drop the proof.
+		early := retained && remote.Code == "expired_message"
+		if remote.Status == 410 && !early || remote.Code == "invalid_invite_proof" || remote.Code == "claim_reader_mismatch" {
 			return true
 		}
 		// A valid consumed claim can race the joiner's mailbox enrollment.
@@ -235,11 +250,20 @@ func onboardingErrors(first, next error) error {
 }
 
 func (d *Daemon) finishInvite(ctx context.Context, i *issuedInvite) error {
+	// An expired hello is never sent. The claim stays, passively, for an answer
+	// to a copy the relay may have taken before.
+	if unixNow() >= helloEnds(i) {
+		return nil
+	}
 	raw, err := codec.Canonical(i.Response)
 	if err != nil {
 		return err
 	}
-	saved, err := d.db.ConsumeInvite(ctx, i.Descriptor.InviteID, i.Claim.ClaimID, i.ClaimDigest, raw, unixNow())
+	// syncInvite sets Claim only for a claim it accepted before the invitation
+	// expired, so this retry, however late, decides the expiry as of the last
+	// second the claim could have been accepted. The stored time stays real.
+	now := unixNow()
+	saved, err := d.db.ConsumeInvite(ctx, i.Descriptor.InviteID, i.Claim.ClaimID, i.ClaimDigest, raw, now, min(now, i.Descriptor.ExpiresAt-1))
 	if err != nil {
 		return err
 	}
@@ -259,6 +283,10 @@ func (d *Daemon) finishInvite(ctx context.Context, i *issuedInvite) error {
 	}
 	if err = d.allowPeer(ctx, p); err != nil {
 		return err
+	}
+	// The permit above can be slow; a hello that expired meanwhile is not sent.
+	if unixNow() >= packet.Header.ExpiresAt {
+		return nil
 	}
 	if _, err = networkCall(ctx, d, func() (relayclient.Receipt, error) { return d.relay.Send(ctx, packet) }); err != nil {
 		return err

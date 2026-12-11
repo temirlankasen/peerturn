@@ -4,8 +4,6 @@ import (
 	"crypto/ed25519"
 	"testing"
 
-	"github.com/temirlankasen/peerturn/internal/codec"
-	"github.com/temirlankasen/peerturn/internal/fault"
 	"github.com/temirlankasen/peerturn/internal/localipc"
 	"github.com/temirlankasen/peerturn/internal/protocol"
 	"github.com/temirlankasen/peerturn/internal/relayclient"
@@ -40,11 +38,13 @@ func TestOfflineBacklogBeyondReplayWindowKeepsChannelOrder(t *testing.T) {
 	}
 	a.state.Enrolled = true
 	b.state.Enrolled = true
+	var ids []string
 	for range 96 {
 		r, prepareErr := a.makePacket(aid, a.state.Peers[aid], protocol.Coauthor, "offline", nil)
 		if prepareErr != nil {
 			t.Fatal(prepareErr)
 		}
+		ids = append(ids, r.Message.MessageID)
 		a.state.Reserved = &r
 		a.state.Sequences[aid]++
 		if err = a.save(); err != nil {
@@ -54,6 +54,9 @@ func TestOfflineBacklogBeyondReplayWindowKeepsChannelOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if len(a.state.Pending) != 96 {
+		t.Fatalf("the sender queued %d of 96", len(a.state.Pending))
+	}
 	for len(a.state.Pending) > 0 {
 		if err = a.flush(t.Context()); err != nil {
 			t.Fatal(err)
@@ -62,34 +65,23 @@ func TestOfflineBacklogBeyondReplayWindowKeepsChannelOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Recipient rate rejection still consumes each authenticated sequence in order.
-	// A successor must see a valid budget decision, never a lost/future sequence.
-	next, err := a.makePacket(aid, a.state.Peers[aid], protocol.Coauthor, "successor", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The whole backlog is past the 64-sequence replay window and nothing of it
+	// is refused or parked behind a gap: what the burst cannot take is held in
+	// local custody with its sequence consumed.
+	next := commitData(t, a, b, "successor")
 	if next.Message.SenderSeq != 97 {
 		t.Fatal("sender sequence changed")
 	}
-	if err = b.receive(t.Context(), next.Packet, 97); err != nil {
+	ids = append(ids, next.Message.MessageID)
+	if err = a.flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	statuses, err := b.db.Rejections(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(statuses) != 1 || statuses[0].Reason != fault.BudgetExceeded {
-		t.Fatalf("out-of-order backlog: %+v", statuses)
-	}
-	// Real TLS plus fsync can cross a token refill boundary. Either admission or
-	// the exact authenticated budget refusal is valid; replay/gap errors are not.
-	item, readErr := b.db.Inbox(t.Context(), next.Message.MessageID)
-	if readErr == nil {
-		if item.State != "pending" || string(item.Body) != "successor" {
-			t.Fatalf("successor not admitted: %+v", item)
-		}
-	} else if !fault.IsCode(readErr, store.NotFound) || statuses[0].MessageID != next.Message.MessageID {
-		t.Fatalf("successor lost without a budget decision: %v %+v", readErr, statuses)
+	if err != nil || len(statuses) != 0 {
+		t.Fatalf("out-of-order backlog: %+v %v", statuses, err)
 	}
 	frontier, err := b.db.AckFrontier(t.Context(), b.mailbox())
 	if err != nil || frontier != 97 {
@@ -98,10 +90,21 @@ func TestOfflineBacklogBeyondReplayWindowKeepsChannelOrder(t *testing.T) {
 	if len(a.state.Pending) != 0 {
 		t.Fatal("relayed retry metadata retained")
 	}
-	// The successor remains a canonical packet across both valid budget outcomes.
-	raw, err := codec.Canonical(next.Packet)
-	if err != nil || len(raw) == 0 {
-		t.Fatal("invalid successor")
+	// Every message of the backlog is pending: what the burst took is live,
+	// the rest is held and waits for a runtime, which takes it in order.
+	held := 0
+	for i, id := range ids {
+		item, readErr := b.db.Inbox(t.Context(), id)
+		if readErr != nil || item.State != "pending" || item.Routing != "live" && item.Routing != store.RouteHeld {
+			t.Fatalf("sequence %d: %+v %v", i+1, item, readErr)
+		}
+		if item.Routing == store.RouteHeld {
+			held++
+		}
+	}
+	// Slow storage may return a token or two during the first pass.
+	if held <= len(ids)-20 || held > len(ids)-5 {
+		t.Fatalf("burst 5, %d of %d held", held, len(ids))
 	}
 	if _, err = b.Dispatch(t.Context(), localipc.Request{Method: "status"}); err != nil {
 		t.Fatal(err)

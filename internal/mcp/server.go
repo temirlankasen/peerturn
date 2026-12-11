@@ -190,7 +190,8 @@ func dispatch(ctx context.Context, data []byte, binding *sessionBinding, initial
 		}
 		response := toolResult(request.ID, string(result), false)
 		if command.Method == "inbox" {
-			response.delivered, err = localipc.InformDeliveryIDs(result)
+			var delivered []string
+			delivered, err = localipc.InformDeliveryIDs(result)
 			if err != nil {
 				encoded, marshalErr := json.Marshal(localipc.PublicError(err))
 				if marshalErr != nil {
@@ -198,6 +199,10 @@ func dispatch(ctx context.Context, data []byte, binding *sessionBinding, initial
 				}
 				return toolResult(request.ID, string(encoded), true)
 			}
+			// The page stays the first block, unchanged; the explanation of held
+			// input is a second text block beside it.
+			response = toolResult(request.ID, string(result), false, localipc.HeldNotice(result))
+			response.delivered = delivered
 		}
 		return response
 	default:
@@ -255,8 +260,14 @@ func failure(id json.RawMessage, code int, message string) *rpcResponse {
 	}
 	return &rpcResponse{JSONRPC: "2.0", ID: id, Error: &rpcError{Code: code, Message: message}}
 }
-func toolResult(id json.RawMessage, content string, failed bool) *rpcResponse {
-	return success(id, map[string]any{"content": []map[string]string{{"type": "text", "text": content}}, "isError": failed})
+func toolResult(id json.RawMessage, content string, failed bool, notes ...string) *rpcResponse {
+	blocks := []map[string]string{{"type": "text", "text": content}}
+	for _, note := range notes {
+		if note != "" {
+			blocks = append(blocks, map[string]string{"type": "text", "text": note})
+		}
+	}
+	return success(id, map[string]any{"content": blocks, "isError": failed})
 }
 
 type completeWriter struct{ io.Writer }

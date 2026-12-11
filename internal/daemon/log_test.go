@@ -34,8 +34,10 @@ func TestRejectedPacketIsLoggedByCodeOnly(t *testing.T) {
 	if err := b.receive(t.Context(), good.Packet, 2); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), "message admitted") || !strings.Contains(buf.String(), "kind="+string(protocol.Coauthor)) {
-		t.Fatalf("admission not logged: %q", buf.String())
+	// The rejected slot consumed no sequence, so this one waits for it and the
+	// log says so instead of claiming admission.
+	if !strings.Contains(buf.String(), "message parked") || strings.Contains(buf.String(), "message admitted") || !strings.Contains(buf.String(), "kind="+string(protocol.Coauthor)) {
+		t.Fatalf("parked message not logged as such: %q", buf.String())
 	}
 	if strings.Contains(buf.String(), "second") {
 		t.Fatalf("log carries a body: %q", buf.String())

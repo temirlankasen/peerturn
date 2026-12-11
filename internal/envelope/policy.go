@@ -114,8 +114,10 @@ func checkKind(m protocol.MessagePayload, g grant.Grant, c *Conversation) error 
 	return fault.New(fault.ScopeDenied)
 }
 
-func checkBudget(m protocol.MessagePayload, route Routing, l grant.Limits, b BudgetSnapshot, now int64) error {
-	if m.Hop > l.MaxHops || b.MinuteStart > now || b.TurnWindowStart > now {
+// CheckBudget applies the receiver's windows to one admission. Custody that
+// holds live input applies it again when a runtime takes that input.
+func CheckBudget(hop uint64, route Routing, l grant.Limits, b BudgetSnapshot, now int64) error {
+	if hop > l.MaxHops || b.MinuteStart > now || b.TurnWindowStart > now {
 		return fault.New(fault.BudgetExceeded)
 	}
 	if b.BurstUsed >= l.MaxBurst {

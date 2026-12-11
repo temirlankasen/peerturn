@@ -1,7 +1,7 @@
 # One-command session setup
 
-**Supported Claude workflow in [v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview),
-published 2026-12-10.** Verify the assets and attestations of the pinned
+**Supported Claude workflow in [v0.2.4-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.4-preview),
+published 2026-12-11.** Verify the assets and attestations of the pinned
 [signed installer](install.md) before execution. v0.1.2-preview does not
 contain this workflow and has a historical hooks-loader failure. Publication,
 artifact verification and source/native validation do not upgrade an installed

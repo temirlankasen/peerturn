@@ -66,8 +66,15 @@ type testFixture struct {
 
 func fixture(t *testing.T, s *Store) *testFixture {
 	t.Helper()
+	return fixtureWith(t, s, grant.DefaultLimits(), testNow+600, testNow+300)
+}
+
+// fixtureWith lets a test choose the grants' limits and lifetime and its
+// messages' lifetime, for windows a short-lived link cannot outlast.
+func fixtureWith(t *testing.T, s *Store, limits grant.Limits, grantExpiry, messageExpiry int64) *testFixture {
+	t.Helper()
 	f := &testFixture{sender: newTestParty(t, "sender"), recipient: newTestParty(t, "recipient")}
-	g := grant.Grant{Version: 1, GrantID: "grant_one", Issuer: f.recipient.cert.Binding, Subject: f.sender.cert.Binding, Scope: grant.Coauthor, GrantEpoch: 1, NotBefore: testNow - 5, ExpiresAt: testNow + 600, Limits: grant.DefaultLimits(), ReplyRoute: &f.sender.cert.Binding}
+	g := grant.Grant{Version: 1, GrantID: "grant_one", Issuer: f.recipient.cert.Binding, Subject: f.sender.cert.Binding, Scope: grant.Coauthor, GrantEpoch: 1, NotBefore: testNow - 5, ExpiresAt: grantExpiry, Limits: limits, ReplyRoute: &f.sender.cert.Binding}
 	signed, err := grant.Issue(g, f.recipient.key)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +86,7 @@ func fixture(t *testing.T, s *Store) *testFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.header = protocol.RoutingHeader{WireVersion: 1, Suite: protocol.Suite, DstMailbox: "mailbox_b", RoutePermitID: "permit_a", MessageID: strings.Repeat("a", 32), RecipientKeyEpoch: 1, ExpiresAt: testNow + 300}
+	f.header = protocol.RoutingHeader{WireVersion: 1, Suite: protocol.Suite, DstMailbox: "mailbox_b", RoutePermitID: "permit_a", MessageID: strings.Repeat("a", 32), RecipientKeyEpoch: 1, ExpiresAt: messageExpiry}
 	f.message = protocol.MessagePayload{MessageID: f.header.MessageID, FromSession: "sender", FromSessionEpoch: 1, ToSession: "recipient", ToSessionEpoch: 1, SenderSeq: 1, GrantID: "grant_one", GrantEpoch: 1, GrantHash: grant.Hash(signed), Kind: protocol.Coauthor, BodyUTF8: "unique-store-plaintext-canary @path https://example.invalid", CreatedAt: testNow, ExpiresAt: f.header.ExpiresAt, ConversationID: strings.Repeat("b", 32), BudgetID: "budget_one"}
 	f.options = envelope.OpenOptions{RecipientKey: f.recipient.encryption, RecipientChain: f.recipient.chain, RecipientPin: f.recipient.cert.IdentityID, SenderChain: f.sender.chain, SenderPin: f.sender.cert.IdentityID, SignedGrant: signed, CurrentGrantEpoch: 1, Now: testNow, ExpectedMailbox: "mailbox_b", ExpectedPermit: "permit_a"}
 	if err = s.InstallGrant(t.Context(), f.options); err != nil {

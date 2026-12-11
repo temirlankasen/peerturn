@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 
 	"github.com/temirlankasen/peerturn/internal/claude"
-	"github.com/temirlankasen/peerturn/internal/envelope"
 	"github.com/temirlankasen/peerturn/internal/localipc"
 	"github.com/temirlankasen/peerturn/internal/protocol"
 	"github.com/temirlankasen/peerturn/internal/store"
@@ -79,18 +78,9 @@ func (d *Daemon) claudePoll(ctx context.Context) (any, error) {
 		}
 		d.claudeAttempt = nil
 	}
-	items, err := d.claudeEligible(ctx, envelope.Live)
-	if err != nil || len(items) == 0 {
+	item, text, attempt, err := d.claudeLiveHead(ctx)
+	if err != nil {
 		return status, err
-	}
-	item := items[0]
-	text, err := d.framedEntry(item, "coauthor")
-	if err != nil {
-		return status, d.rejectClaudeItem(ctx, item.MessageID, err)
-	}
-	attempt, err := d.db.DeliveryIntent(ctx, item.MessageID, randomID(), unixNow())
-	if err != nil {
-		return nil, err
 	}
 	if !attempt.Start {
 		return status, nil
@@ -173,4 +163,38 @@ func (d *Daemon) claudeRelease(ctx context.Context, r localipc.Request) (any, er
 	}
 	err := d.db.ReleaseDelivery(ctx, r.MessageID, r.AttemptID, unixNow())
 	return map[string]bool{"released": err == nil}, err
+}
+
+// claudeLiveHead reserves the first channel head the grant's windows let
+// start now. It walks every channel's head, oldest first, a page at a time,
+// so one that waits holds up nobody else's mail. A head that cannot be framed
+// is rejected before anything on its page starts, so it never stays behind a
+// valid one.
+func (d *Daemon) claudeLiveHead(ctx context.Context) (store.InboxEntry, string, store.Attempt, error) {
+	var after store.LiveCursor
+	for {
+		items, next, err := d.db.LiveHeads(ctx, after, 100)
+		if err != nil || len(items) == 0 {
+			return store.InboxEntry{}, "", store.Attempt{}, err
+		}
+		var heads []store.InboxEntry
+		var texts []string
+		for _, item := range items {
+			text, frameErr := d.framedEntry(item, "coauthor")
+			if frameErr != nil {
+				if err = d.rejectClaudeItem(ctx, item.MessageID, frameErr); err != nil {
+					return store.InboxEntry{}, "", store.Attempt{}, err
+				}
+				continue
+			}
+			heads, texts = append(heads, item), append(texts, text)
+		}
+		for i, item := range heads {
+			attempt, intentErr := d.db.DeliveryIntent(ctx, item.MessageID, randomID(), unixNow())
+			if intentErr != nil || attempt.Start {
+				return item, texts[i], attempt, intentErr
+			}
+		}
+		after = next
+	}
 }

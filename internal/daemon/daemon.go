@@ -90,6 +90,7 @@ type Daemon struct {
 	authorityKeyStore        keystore.Backend
 	authorityKeyID           string
 	askCleanupFailed         bool
+	limitRefusals            map[string]limitRefusal
 }
 
 // Open validates existing key continuity; it never replaces missing key material.
@@ -288,17 +289,7 @@ func (d *Daemon) loop(ctx context.Context) {
 			d.verified = unixNow()
 			d.lastError, d.failingSince = "", 0
 		}
-		pending := false
-		for _, i := range d.state.Issued {
-			if !i.Sent && !i.Terminal {
-				pending = true
-			}
-		}
-		for _, j := range d.state.Joining {
-			if !j.AckSent && !j.Terminal {
-				pending = true
-			}
-		}
+		pending := d.activeInvites() > 0 || d.activeJoins() > 0
 		d.mu.Unlock()
 		interval := 10 * time.Second
 		if err != nil {

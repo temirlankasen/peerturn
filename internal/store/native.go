@@ -43,7 +43,13 @@ func (s *Store) NativePendingRoute(ctx context.Context, limit int, route envelop
 	if route != "" && route != envelope.Live && route != envelope.InboxNoWake && route != envelope.Responder {
 		return nil, failure(fault.InvalidEncoding)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT i.id,i.grant_id,i.route,i.packet,g.signed,g.hash FROM inbox i JOIN grants g ON g.id=i.grant_id WHERE i.state='pending' AND i.lane='data' AND i.expires_at>? AND g.revoked=0 AND g.expires_at>? AND i.epoch=g.epoch AND (?='' OR i.route=?) ORDER BY i.channel,i.sender_seq LIMIT ?`, s.clock().Unix(), s.clock().Unix(), route, route, limit)
+	return s.nativeItems(ctx, nil, `SELECT i.id,i.grant_id,i.route,i.packet,g.signed,g.hash FROM inbox i JOIN grants g ON g.id=i.grant_id WHERE i.state='pending' AND i.lane='data' AND i.expires_at>? AND g.revoked=0 AND g.expires_at>? AND i.epoch=g.epoch AND (?='' OR i.route=?) ORDER BY i.channel,i.sender_seq LIMIT ?`, s.clock().Unix(), s.clock().Unix(), route, route, limit)
+}
+
+// nativeItems reads selected rows with their grants. With a cursor it also
+// reads each row's place in a walk over channel heads and keeps the last.
+func (s *Store) nativeItems(ctx context.Context, cursor *LiveCursor, query string, args ...any) ([]NativeItem, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, failure(StorageUnavailable)
 	}
@@ -52,7 +58,11 @@ func (s *Store) NativePendingRoute(ctx context.Context, limit int, route envelop
 	for rows.Next() {
 		var item NativeItem
 		var signed []byte
-		if err = rows.Scan(&item.MessageID, &item.GrantID, &item.Routing, &item.Packet, &signed, &item.GrantHash); err != nil {
+		into := []any{&item.MessageID, &item.GrantID, &item.Routing, &item.Packet, &signed, &item.GrantHash}
+		if cursor != nil {
+			into = append(into, &cursor.CreatedAt, &cursor.Channel)
+		}
+		if err = rows.Scan(into...); err != nil {
 			break
 		}
 		result = append(result, item)

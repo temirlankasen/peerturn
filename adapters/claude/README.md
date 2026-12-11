@@ -15,8 +15,8 @@ sessions get no helper and no poll; only the stdio MCP proxy stays, idle.
 A refused session is forgotten. A waiting helper asks once to start the
 existing profile's daemon (after a reboot) and slows its probes to two seconds.
 
-**[v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview)
-was published on 2026-12-10**. It fixes the
+**[v0.2.4-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.4-preview)
+was published on 2026-12-11**. It fixes the
 historical v0.1.2-preview native loader rejection with literal `$` API calls,
 adds model-free cold MCP recovery and [Claude-only connect](../../docs/connect.md).
 Verify its [pinned signed installer](../../docs/install.md) and attestations

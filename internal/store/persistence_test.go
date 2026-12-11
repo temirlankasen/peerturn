@@ -70,7 +70,7 @@ func TestNoPlaintextAtRestWithPositiveControl(t *testing.T) {
 	if err := s.CreateInvite(t.Context(), "AAAAAAAAAAAAAAAAAAAAAA", testNow+100); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ConsumeInvite(t.Context(), "AAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAQ", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", []byte(marker+"-invite"), testNow); err != nil {
+	if _, err := s.ConsumeInvite(t.Context(), "AAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAQ", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", []byte(marker+"-invite"), testNow, testNow); err != nil {
 		t.Fatal(err)
 	}
 	const attempt = "11111111111111111111111111111111"
@@ -143,7 +143,7 @@ func TestTransactionContextFailureDoesNotCommit(t *testing.T) {
 	if err := s.CreateInvite(ctx, "AAAAAAAAAAAAAAAAAAAAAA", 100); !fault.IsCode(err, StorageUnavailable) {
 		t.Fatalf("cancelled write cause: %v", err)
 	}
-	if _, err := s.ConsumeInvite(t.Context(), "AAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAQ", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", []byte("result"), 10); !fault.IsCode(err, NotFound) {
+	if _, err := s.ConsumeInvite(t.Context(), "AAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAQ", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", []byte("result"), 10, 10); !fault.IsCode(err, NotFound) {
 		t.Fatalf("partial cancelled write: %v", err)
 	}
 }

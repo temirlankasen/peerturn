@@ -16,8 +16,8 @@ Changes to security, cryptography, access, money, database schema/migrations, CI
 
 The maintainer controls merge and release permissions. Release approval follows
 passing gates, required evidence, and an honest compatibility statement.
-The current release is **[v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview),
-published 2026-12-10**. [Installation](docs/install.md) requires the pinned release's
+The current release is **[v0.2.4-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.4-preview),
+published 2026-12-11**. [Installation](docs/install.md) requires the pinned release's
 publisher signature, installer attestation and archive checksum. The last
 recorded external artifact check covers 0.2.2-preview, not this release;
 publication does not qualify completed installation or native acceptance.

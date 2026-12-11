@@ -142,11 +142,11 @@ func TestSendToFencedLinkNamesTheFence(t *testing.T) {
 	}
 	// Review С2-3: the refusal precedes reservation, so retrying it cannot
 	// duplicate an accepted message.
-	waiting, _, err := a.db.OutboundWaiting(t.Context(), a.cert.Binding, b.cert.Binding, unixNow())
+	own, err := a.db.OutboundUnconfirmed(t.Context(), a.cert.Binding, b.cert.Binding, unixNow())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.state.Reserved != nil || len(a.state.Pending) != 0 || a.state.Sequences[id] != 0 || waiting != 0 {
+	if a.state.Reserved != nil || len(a.state.Pending) != 0 || a.state.Sequences[id] != 0 || own.Waiting != 0 {
 		t.Fatal("a refused send left a reservation or custody behind")
 	}
 }

@@ -2,10 +2,35 @@ package localipc
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/temirlankasen/peerturn/internal/codec"
 	"github.com/temirlankasen/peerturn/internal/protocol"
 )
+
+// HeldNotice explains routing "held" in words for the CLI and MCP output, so an
+// agent does not take a held message for one that runs. The page keeps the
+// shape every client since 0.2.2 decodes; only this text is added beside it.
+func HeldNotice(raw json.RawMessage) string {
+	var page struct {
+		Messages []struct {
+			Routing string `json:"routing"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(raw, &page) != nil {
+		return ""
+	}
+	held := 0
+	for _, message := range page.Messages {
+		if message.Routing == "held" {
+			held++
+		}
+	}
+	if held == 0 {
+		return ""
+	}
+	return fmt.Sprintf(`%d message(s) above have routing "held": they wait for the grant limit and no turn has started for them; reading them starts nothing. Each starts one in its sender's order when the limit allows.`, held)
+}
 
 // InformDeliveryIDs validates one bounded inbox page before a caller can confirm
 // that its no-wake messages were written to the selected CLI or MCP output.

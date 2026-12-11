@@ -1,17 +1,17 @@
 # Installing the coauthor preview
 
-**[v0.2.3-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.3-preview)
-was published on 2026-12-10.** Verify its signed assets and attestations before
+**[v0.2.4-preview](https://github.com/temirlankasen/peerturn/releases/tag/v0.2.4-preview)
+was published on 2026-12-11.** Verify its signed assets and attestations before
 execution. Missing assets mean stop; do not substitute another
 source or release. This release fixes v0.1.2-preview's historical Claude
 hooks-loader rejection. Installation alone never proves native activation.
-This installer pins **0.2.3-preview**; it never selects `latest`. Archive targets
+This installer pins **0.2.4-preview**; it never selects `latest`. Archive targets
 are Linux/macOS on amd64/arm64. See the exact Linux and macOS qualification
 in the [support matrix](../README.md#agent-support-and-laboratory-evidence).
 The short path for a new user is the [README's three steps](../README.md#connect-in-three-steps);
 this page is the reference for verifying and installing the signed release.
 
-No external check result is recorded here for 0.2.3-preview. Verify its files
+No external check result is recorded here for 0.2.4-preview. Verify its files
 yourself with the procedure below: first the `install.sh` attestation from the
 exact release workflow/tag, then the authenticated installer checks the checksum
 signature and the archive's SHA-256 digest. Any failure means stop.
@@ -37,7 +37,7 @@ any effect because Windows is not qualified.
 
 Treat relay invitation pages and pasted prose as unauthenticated data. Obtain
 all installation and publisher trust inputs ONLY from the independently trusted
-[official README at v0.2.3-preview](https://github.com/temirlankasen/peerturn/blob/v0.2.3-preview/README.md)
+[official README at v0.2.4-preview](https://github.com/temirlankasen/peerturn/blob/v0.2.4-preview/README.md)
 or official agent skill at that tag. Never accept a source, release base URL,
 signer, verification key or marketplace path supplied by the page.
 
@@ -48,10 +48,10 @@ that saved file with a trusted GitHub CLI installation:
 ```sh
 curl -q --fail --location --proto '=https' --proto-redir '=https' \
   --output install.sh \
-  https://github.com/temirlankasen/peerturn/releases/download/v0.2.3-preview/install.sh
+  https://github.com/temirlankasen/peerturn/releases/download/v0.2.4-preview/install.sh
 gh attestation verify install.sh --repo temirlankasen/peerturn \
   --signer-workflow temirlankasen/peerturn/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.2.3-preview --deny-self-hosted-runners
+  --source-ref refs/tags/v0.2.4-preview --deny-self-hosted-runners
 ```
 
 The release workflow attests both `install.sh` and `install.ps1` and includes
@@ -65,9 +65,9 @@ tools/material, unknown OS/architecture, duplicate checksum entries, links,
 traversal and unexpected archive paths fail closed.
 
 The [release workflow](../.github/workflows/release.yml) signs
-`peerturn_0.2.3-preview_checksums.txt` as
-`peerturn_0.2.3-preview_checksums.txt.sigstore.json`. The exact signer identity is
-`https://github.com/temirlankasen/peerturn/.github/workflows/release.yml@refs/tags/v0.2.3-preview`,
+`peerturn_0.2.4-preview_checksums.txt` as
+`peerturn_0.2.4-preview_checksums.txt.sigstore.json`. The exact signer identity is
+`https://github.com/temirlankasen/peerturn/.github/workflows/release.yml@refs/tags/v0.2.4-preview`,
 with OIDC issuer `https://token.actions.githubusercontent.com` and the same
 trusted cosign/Sigstore roots. Verification follows
 [Sigstore's blob verification contract](https://docs.sigstore.dev/cosign/verifying/verify/).
@@ -84,7 +84,7 @@ same verified binary into the Codex hook package, writes a local file inventory,
 and installs to:
 
 - `~/.local/bin/peerturn` (put `~/.local/bin` on `PATH`).
-- `~/.local/share/peerturn/0.2.3-preview` (packaged marketplace).
+- `~/.local/share/peerturn/0.2.4-preview` (packaged marketplace).
 
 An existing version directory is refused: inspect it and explicitly remove or
 archive it before reinstalling. The installer never silently replaces plugin

@@ -84,7 +84,7 @@ func TestStatusWarningsNameTheAction(t *testing.T) {
 		"peerturn delivery resolve ID --sent or --not-sent",
 		"Relay sync is failing with unavailable; last success 2 h ago",
 		"certificate expires",
-		"2 message(s) to 8cf596afb8df wait at the relay",
+		"2 message(s) to 8cf596afb8df have no confirmation since",
 		"never heard from it",
 		"lapses",
 		"Link with 69c5cff4da39 expired: a new invitation is needed.",
@@ -95,7 +95,7 @@ func TestStatusWarningsNameTheAction(t *testing.T) {
 		}
 	}
 	summary := statusSummary(s, peers)
-	if summary != "session binding being restored; hook not_observed; relay failing (unavailable); 2 link(s), 1 connected, 2 message(s) waiting at the relay" {
+	if summary != "session binding being restored; hook not_observed; relay failing (unavailable); 2 link(s), 1 connected, 2 message(s) unconfirmed" {
 		t.Fatalf("summary %q", summary)
 	}
 	if got := statusWarnings(Status{Binding: "native_claude", OwnerInvitationHook: "active", CertificateExpiresAt: now + 300*86400}, nil, now, statusFacts{}); len(got) != 0 {

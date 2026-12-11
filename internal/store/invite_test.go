@@ -41,7 +41,7 @@ func TestInviteConcurrentWinnerAndRetry(t *testing.T) {
 		handle := []*Store{s, other}[i%2]
 		i++
 		wg.Go(func() {
-			result, consumeErr := handle.ConsumeInvite(t.Context(), id, claim, digest, []byte(claim), 10)
+			result, consumeErr := handle.ConsumeInvite(t.Context(), id, claim, digest, []byte(claim), 10, 10)
 			if consumeErr == nil {
 				results <- string(result)
 			} else if !fault.IsCode(consumeErr, fault.Conflict) {
@@ -61,7 +61,7 @@ func TestInviteConcurrentWinnerAndRetry(t *testing.T) {
 	if winner == "" {
 		t.Fatal("no winner")
 	}
-	got, err := s.ConsumeInvite(t.Context(), id, winner, claims[winner], []byte("changed result"), 200)
+	got, err := s.ConsumeInvite(t.Context(), id, winner, claims[winner], []byte("changed result"), 200, 200)
 	if err != nil || !bytes.Equal(got, []byte(winner)) {
 		t.Fatalf("lost reply retry: %q %v", got, err)
 	}
@@ -77,7 +77,7 @@ func TestInviteAuditIdentifiesEachTransition(t *testing.T) {
 	}
 	const claim = "AAAAAAAAAAAAAAAAAAAAAQ"
 	const digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	if _, err := s.ConsumeInvite(t.Context(), id, claim, digest, []byte("private-result"), testNow); err != nil {
+	if _, err := s.ConsumeInvite(t.Context(), id, claim, digest, []byte("private-result"), testNow, testNow); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -85,7 +85,7 @@ func TestInviteAuditIdentifiesEachTransition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.ConsumeInvite(t.Context(), id, claim, digest, []byte("different-result"), testNow+400); err != nil {
+	if _, err := s.ConsumeInvite(t.Context(), id, claim, digest, []byte("different-result"), testNow+400, testNow+400); err != nil {
 		t.Fatal(err)
 	}
 	for _, action := range []string{"invite_create", "invite_consume", "invite_revoke"} {

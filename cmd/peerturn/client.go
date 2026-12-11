@@ -84,11 +84,13 @@ func runLocal(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return writeFailure(stdout, stderr, err)
 	}
 	var delivered []string
+	notice := ""
 	if request.Method == "inbox" {
 		delivered, err = localipc.InformDeliveryIDs(result)
 		if err != nil {
 			return writeFailure(stdout, stderr, err)
 		}
+		notice = localipc.HeldNotice(result)
 	}
 	result = append(result, '\n')
 	if n, writeErr := stdout.Write(result); writeErr != nil || n != len(result) {
@@ -97,6 +99,13 @@ func runLocal(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	for _, id := range delivered {
 		if _, err = client.Call(ctx, localipc.Request{Method: "inbox.delivered", Session: request.Session, MessageID: id}); err != nil {
 			return writeMCPFailure(stderr, localipc.NewError("unavailable", "pending"))
+		}
+	}
+	// stdout stays one JSON page for scripts. The explanation is for the
+	// reader and comes after the acknowledgements, which depend on stdout only.
+	if notice != "" {
+		if _, err = io.WriteString(stderr, "peerturn: "+notice+"\n"); err != nil {
+			return 1
 		}
 	}
 	return 0

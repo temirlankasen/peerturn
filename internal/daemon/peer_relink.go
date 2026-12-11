@@ -50,13 +50,16 @@ func (d *Daemon) replaceable(id string) bool {
 	if d.state.Reserved != nil && d.state.Reserved.PeerID == id {
 		return false
 	}
+	// Only an exchange still in progress holds the record; a passive one kept
+	// for a late hello or answer must not block a new link for weeks.
+	now := unixNow()
 	for _, j := range d.state.Joining {
-		if !j.Terminal && !j.Complete && peerID(j.Descriptor.Inviter) == id {
+		if !j.Complete && joinPending(j, now) && peerID(j.Descriptor.Inviter) == id {
 			return false
 		}
 	}
 	for _, i := range d.state.Issued {
-		if !i.Terminal && i.Claim != nil && !i.Sent && peerID(i.Claim.Claimant) == id {
+		if i.Claim != nil && invitePending(i, now) && peerID(i.Claim.Claimant) == id {
 			return false
 		}
 	}
@@ -82,6 +85,15 @@ func (d *Daemon) replacePeer(ctx context.Context, next *peerState) error {
 	old := d.state.Peers[previous]
 	if err := d.revokeLink(ctx, old); err != nil {
 		return err
+	}
+	// An unfinished join made through the record being replaced is over: its
+	// grant is revoked now, and its answer would complete a link this side no
+	// longer has. Only a passive or answering join can be here; replaceable
+	// refuses while one is still claiming.
+	for _, j := range d.state.Joining {
+		if !j.Terminal && !j.AckSent && peerID(j.Descriptor.Inviter) == previous {
+			j.Terminal, j.Failure = true, ""
+		}
 	}
 	for messageID, order := range d.state.Pending {
 		if order.PeerID == previous {

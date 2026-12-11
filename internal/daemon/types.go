@@ -7,6 +7,7 @@ import (
 	"github.com/temirlankasen/peerturn/internal/adapters/codex"
 	"net/http"
 
+	"github.com/temirlankasen/peerturn/internal/grant"
 	"github.com/temirlankasen/peerturn/internal/identity"
 	"github.com/temirlankasen/peerturn/internal/invite"
 	"github.com/temirlankasen/peerturn/internal/keystore"
@@ -105,9 +106,21 @@ type Peer struct {
 	LastSeenAt  int64  `json:"last_seen_at,omitempty"`
 	Presence    string `json:"presence"`
 	PeerVersion string `json:"peer_version,omitempty"`
-	// WaitingOnRelay counts own messages the peer has not fetched yet.
-	WaitingOnRelay int   `json:"waiting_on_relay"`
-	WaitingSince   int64 `json:"waiting_since,omitempty"`
+	// WaitingOnRelay counts own messages without a confirmation and with none
+	// confirmed after them. PassedOver counts those with a later one confirmed:
+	// their outcome is unknown, they may have run.
+	WaitingOnRelay  int   `json:"waiting_on_relay"`
+	WaitingSince    int64 `json:"waiting_since,omitempty"`
+	PassedOver      int   `json:"passed_over,omitempty"`
+	PassedOverSince int64 `json:"passed_over_since,omitempty"`
+	// HeldByLimit counts this peer's messages stored here until a window of the
+	// grant this session issued frees; RefusedByLimit those a grant limit
+	// or a full queue consumed since the daemon started.
+	HeldByLimit    int   `json:"held_by_limit,omitempty"`
+	RefusedByLimit int   `json:"refused_by_limit,omitempty"`
+	RefusedAt      int64 `json:"refused_at,omitempty"`
+	// limits are the ceilings of that grant, for the warning's text.
+	limits grant.Limits
 }
 
 // InboxPage exposes continuation rather than silently hiding retained messages.

@@ -12,26 +12,32 @@ import (
 )
 
 // peerList adds custody facts to the journal's view of each link: when the
-// grant lapses, when the peer's daemon was last heard from, and how many own
-// messages it has not fetched yet.
+// grant lapses, when the peer's daemon was last heard from, which own messages
+// it has not confirmed and what the grant limit keeps back or refused.
 func (d *Daemon) peerList(ctx context.Context) ([]Peer, error) {
 	now := unixNow()
 	peers := d.peers()
 	for i := range peers {
 		p := d.state.Peers[peers[i].ID]
 		if g, err := d.incomingGrant(p); err == nil {
-			peers[i].LinkExpiresAt = g.ExpiresAt
+			peers[i].LinkExpiresAt, peers[i].limits = g.ExpiresAt, g.Limits
 		}
 		peers[i].LastSeenAt, peers[i].PeerVersion, peers[i].Presence = p.LastSeenAt, p.PeerVersion, presenceOf(p, now)
 		cert, err := identity.VerifyChain(p.Chain, identity.RootFingerprint(p.Chain.RootPublicKey), now)
 		if err != nil {
 			continue
 		}
-		count, since, err := d.db.OutboundWaiting(ctx, d.cert.Binding, cert.Binding, now)
+		own, err := d.db.OutboundUnconfirmed(ctx, d.cert.Binding, cert.Binding, now)
 		if err != nil {
 			return nil, err
 		}
-		peers[i].WaitingOnRelay, peers[i].WaitingSince = count, since
+		peers[i].WaitingOnRelay, peers[i].WaitingSince = own.Waiting, own.WaitingSince
+		peers[i].PassedOver, peers[i].PassedOverSince = own.PassedOver, own.PassedOverSince
+		if peers[i].HeldByLimit, err = d.db.HeldCount(ctx, cert.Binding, d.cert.Binding, now); err != nil {
+			return nil, err
+		}
+		refused := d.limitRefusals[peers[i].ID]
+		peers[i].RefusedByLimit, peers[i].RefusedAt = refused.count, refused.at
 	}
 	return peers, nil
 }
@@ -162,12 +168,21 @@ func peerWarnings(p Peer, now int64) []string {
 	case "needs_rebind":
 		w = append(w, "Sending to "+name+" waits: an older PeerTurn fenced this link after an own message expired undelivered. The daemon lifts the fence when it announces the loss at its next maintenance; no rebind or new invitation is needed.")
 	}
+	if p.PassedOver > 0 {
+		w = append(w, fmt.Sprintf("The outcome of %d message(s) to %s since %s is unknown: it confirmed later ones but not these. Its grant limit may have refused them, or they ran and the confirmation was lost. Do not resend them on your own: a second copy starts a second turn. Check with the other side; the owner decides.", p.PassedOver, name, at(p.PassedOverSince)))
+	}
 	if p.WaitingOnRelay > 0 && now-p.WaitingSince > 15*60 {
 		seen := "never heard from it (PeerTurn older than 0.2.0, or not running)"
 		if p.LastSeenAt > 0 {
 			seen = "last heard from it " + ago(p.LastSeenAt, now)
 		}
-		w = append(w, fmt.Sprintf("%d message(s) to %s wait at the relay since %s; its daemon has not fetched them, %s.", p.WaitingOnRelay, name, at(p.WaitingSince), seen))
+		w = append(w, fmt.Sprintf("%d message(s) to %s have no confirmation since %s: its daemon has not fetched them or refused them; %s.", p.WaitingOnRelay, name, at(p.WaitingSince), seen))
+	}
+	if p.HeldByLimit > 0 {
+		w = append(w, fmt.Sprintf("%d message(s) from %s wait for the grant limit (%d turns in 10 minutes, %d messages a minute, %d at once) and reach this session in order as it frees; nothing to do.", p.HeldByLimit, name, p.limits.MaxTurnsPerTenMinutes, p.limits.MaxMessagesPerMinute, p.limits.MaxBurst))
+	}
+	if p.RefusedByLimit > 0 && now-p.RefusedAt < 24*60*60 {
+		w = append(w, fmt.Sprintf("Since the daemon started, the grant limit or a full queue refused %d message(s) from %s, the last %s: they never reached this session and the sender is not told. Compare with the other side which messages these were; the owner decides what happens next.", p.RefusedByLimit, name, at(p.RefusedAt)))
 	}
 	if p.State == "connected" && p.LinkExpiresAt > 0 && p.LinkExpiresAt-now < 3*24*60*60 {
 		w = append(w, "Link with "+name+" lapses "+at(p.LinkExpiresAt)+" unless used; any message renews it.")
@@ -215,16 +230,24 @@ func statusSummary(s Status, peers []Peer) string {
 	if s.LastError != "" {
 		relay = "relay failing (" + s.LastError + ")"
 	}
-	connected, waiting := 0, 0
+	connected, waiting, dropped, held := 0, 0, 0, 0
 	for _, p := range peers {
 		if p.State == "connected" {
 			connected++
 		}
 		waiting += p.WaitingOnRelay
+		dropped += p.PassedOver
+		held += p.HeldByLimit
 	}
 	links := fmt.Sprintf("%d link(s), %d connected", len(peers), connected)
 	if waiting > 0 {
-		links += fmt.Sprintf(", %d message(s) waiting at the relay", waiting)
+		links += fmt.Sprintf(", %d message(s) unconfirmed", waiting)
+	}
+	if dropped > 0 {
+		links += fmt.Sprintf(", %d with unknown outcome", dropped)
+	}
+	if held > 0 {
+		links += fmt.Sprintf(", %d incoming message(s) waiting for the limit", held)
 	}
 	return strings.Join([]string{binding, "hook " + orWord(s.OwnerInvitationHook, "n/a"), relay, links}, "; ")
 }

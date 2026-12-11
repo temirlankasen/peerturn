@@ -172,6 +172,35 @@ bucket with the signed burst/message limits and a clock floor. Exhaustion create
 a bounded rejection instead of parking a relay slot. Duplicate custody is not
 charged again. Controls retain their independent lane when data limits are full.
 
+A live data packet that a rate or turn window cannot take is committed instead
+of refused when the daemon asks for it (`InboxRequest.Hold`, and every
+promotion from a gap): its sequence is consumed and acknowledged like any other
+and the row is ordinary `pending` input with route `held`, uncharged. A live
+packet that arrives while its channel has held input is held too, so it pays
+its admission after them. Listing, revocation, expiry, collection and queue
+capacity treat held rows as pending. Other routes over a window are refused as
+before.
+
+Codex and Claude select only channel heads, the earliest deliverable live or
+held row of each channel, oldest head first, a page of 100 with a cursor past
+the last head (`LiveHeads`, `NativeLiveHeads`). A channel whose head waits never
+fills a page with its later input and so never hides another channel's. Codex
+walks every head and walks again while a walk moves something on, at most 100
+messages a pass; Claude takes the first head that may start. `DeliveryIntent`,
+where every live handoff starts, admits one only when the earlier input of its
+channel was handed out and all temporal limits of the grant hold over what was
+already handed out, whenever it was admitted: the session's turns in ten
+minutes, coauthor turns and responder runs together, and messages a minute and
+the burst bucket for the channel. Otherwise it starts nothing and reports
+`waiting`. A held row is admitted there through admission's own windows, the
+session turn window that responder reservations charge included, pays once and
+becomes `live`; if admission cannot take it yet, it waits. An ask's admission
+check and `ReserveAsk` apply the same count of turns handed out in the last ten
+minutes beside the fixed window, leaving out the ask's own attempt, and refuse
+with `budget_exceeded` at the limit, so neither route can take a turn the
+other already used. 0.2.2 hands only route `live` to a runtime, so it never
+starts held input.
+
 Each grant/direction has data backlog 256 packets/8 MiB and control backlog
 128 packets/1 MiB. Retention is capped at 65,536 data records/64 MiB and 8,192
 control records/8 MiB per queue; exceeding a ceiling returns typed backpressure.

@@ -29,9 +29,28 @@ type InboxRequest struct {
 	GrantID    string
 	Open       envelope.OpenOptions
 	Receipt    ReceiptBuilder
-	decision   string
-	metered    bool
+	// Hold says a live message over a rate or turn window of its grant is
+	// kept, held, instead of refused: it is committed in sequence as pending
+	// with RouteHeld and pays its admission when a runtime takes it.
+	Hold     bool
+	decision string
+	metered  bool
+	held     bool
 }
+
+// RouteHeld marks a live message that waits for the windows of its grant. It
+// is pending like any other, so listing, revocation, expiry and capacity
+// treat it as such, but no runtime gets it before DeliveryIntent admits it.
+// 0.2.2 hands only route 'live' to a runtime and so never starts it.
+const RouteHeld envelope.Routing = "held"
+
+// Custody stages beyond a plain admission.
+const (
+	// StageHeld stored a live message over a window; no turn has started.
+	StageHeld = "held"
+	// StageRejected consumed the packet for good.
+	StageRejected = "rejected"
+)
 
 // InboxItem is local decrypted data with the exact M1a routing decision.
 type InboxItem struct {
@@ -109,8 +128,13 @@ func (s *Store) inboxCommit(ctx context.Context, r InboxRequest, recheck bool) (
 		if err != nil {
 			return err
 		}
+		// A packet promoted from a gap already has a storage receipt; refusing
+		// it on a full window would lose it.
+		holds := r.Hold || recheck
 		o, snapshotErr := s.openSnapshot(ctx, tx, r, g)
-		if snapshotErr != nil {
+		// A clock behind the last admission is a window that heals by itself.
+		full := holds && fault.IsCode(snapshotErr, fault.BudgetExceeded)
+		if snapshotErr != nil && !full {
 			return snapshotErr
 		}
 		budget := o.Budget
@@ -135,14 +159,39 @@ func (s *Store) inboxCommit(ctx context.Context, r InboxRequest, recheck bool) (
 			}
 		}
 		if !control && !expired {
-			o.Budget = budget
-			a, openErr = envelope.OpenForCustody(raw, o)
+			if !full {
+				o.Budget = budget
+				metered, meteredErr := envelope.OpenForCustody(raw, o)
+				// The unmetered decision above passed everything else, so this
+				// refusal is a window's.
+				if holds && fault.IsCode(meteredErr, fault.BudgetExceeded) {
+					full = true
+				} else {
+					a, openErr = metered, meteredErr
+				}
+			}
 			gap = fault.IsCode(openErr, fault.SequenceGap)
 			if a.Rejected != nil {
 				return s.refuseAdmission(ctx, tx, r, g, a.Rejected, o.Replay.NextSeq, openErr, &result)
 			}
 			if openErr != nil && !gap {
 				return openErr
+			}
+			// A gap parks as before and meets the windows when promoted. Over a
+			// window only live input is held; other routes are refused as before.
+			if full && !gap && !a.Duplicate {
+				if a.Routing != envelope.Live {
+					return s.refuseAdmission(ctx, tx, r, g, admissionMetadata(a, g), o.Replay.NextSeq, failure(fault.BudgetExceeded), &result)
+				}
+				r.held = true
+			}
+			// Behind held input of its sender a live message is held too: it
+			// pays its admission in order, so the sender's own new mail cannot
+			// take the windows its earlier messages wait for.
+			if holds && !r.held && !gap && !a.Duplicate && a.Routing == envelope.Live {
+				if r.held, err = heldAhead(ctx, tx, channelKey(g.Subject, g.Issuer), o.Now); err != nil {
+					return err
+				}
 			}
 		}
 		if g.GrantID != r.GrantID {
@@ -153,6 +202,9 @@ func (s *Store) inboxCommit(ctx context.Context, r InboxRequest, recheck bool) (
 		}
 		if err = s.persistAdmission(ctx, tx, r, g, a, raw, state == "parked"); err != nil {
 			return s.admissionFailure(ctx, tx, r, g, a, o.Replay.NextSeq, err, &result)
+		}
+		if r.held {
+			result.Stage, result.Reason = StageHeld, fault.BudgetExceeded
 		}
 		if gap {
 			result.Stage = "sequence_gap"
@@ -210,6 +262,9 @@ func (s *Store) persistAdmission(ctx context.Context, tx *sql.Tx, r InboxRequest
 	if record.SenderSeq > protocol.MaxSafeInteger {
 		return failure(fault.InvalidEncoding)
 	}
+	if r.held {
+		route = RouteHeld
+	}
 	lane := "data"
 	if route == envelope.Control || a.Gap != nil && a.Gap.Kind == protocol.Receipt || a.Expired != nil && a.Expired.Kind == protocol.Receipt {
 		lane = "control"
@@ -253,7 +308,7 @@ func (s *Store) persistAdmission(ctx context.Context, tx *sql.Tx, r InboxRequest
 	if err != nil {
 		return failure(StorageUnavailable)
 	}
-	if a.Gap == nil && a.Expired == nil && !a.Duplicate && route != envelope.Control {
+	if a.Gap == nil && a.Expired == nil && !a.Duplicate && route != envelope.Control && !r.held {
 		return chargeBudget(ctx, tx, g, r.Open.Now, a.WantsModel)
 	}
 	return nil

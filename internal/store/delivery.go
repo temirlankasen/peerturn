@@ -24,6 +24,8 @@ type Attempt struct {
 
 // DeliveryIntent rechecks local authority, TTL and explicit parent binding before
 // recording the fence that must precede a native call. It does not make that call.
+// Live input outside the grant's windows starts nothing: Start stays false and
+// State is "waiting".
 func (s *Store) DeliveryIntent(ctx context.Context, id, attemptID string, now int64) (Attempt, error) {
 	if !protocol.ValidID(id) || !protocol.ValidID(attemptID) || now <= 0 || now > protocol.MaxSafeInteger {
 		return Attempt{}, failure(fault.InvalidEncoding)
@@ -69,7 +71,7 @@ func (s *Store) DeliveryIntent(ctx context.Context, id, attemptID string, now in
 		if now >= expiry {
 			return failure(fault.Expired)
 		}
-		if route != envelope.Live && route != envelope.Responder {
+		if route != envelope.Live && route != envelope.Responder && route != RouteHeld {
 			return failure(fault.ScopeDenied)
 		}
 		g, err := s.authorization(ctx, tx, grantID, now)
@@ -85,6 +87,21 @@ func (s *Store) DeliveryIntent(ctx context.Context, id, attemptID string, now in
 		}
 		if bindingState != "bound" {
 			return failure(InvalidState)
+		}
+		if route != envelope.Responder {
+			// Starting no attempt now is waiting, not a failure: the input
+			// stays pending for a later pass.
+			ready, windowErr := liveWindow(ctx, tx, g, id, now)
+			if windowErr != nil || !ready {
+				result.State = "waiting"
+				return windowErr
+			}
+			if route == RouteHeld {
+				if ready, err = admitHeld(ctx, tx, g, id, now); err != nil || !ready {
+					result.State = "waiting"
+					return err
+				}
+			}
 		}
 		if err = tx.QueryRowContext(ctx, `SELECT lease_generation FROM grants WHERE id=?`, grantID).Scan(&result.LeaseGeneration); err != nil {
 			return lookupError(err)

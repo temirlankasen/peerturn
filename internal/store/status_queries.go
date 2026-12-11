@@ -34,15 +34,43 @@ func (s *Store) UncertainDeliveryIDs(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-// OutboundWaiting counts own data packets to recipient that no receiver has
-// confirmed yet and reports when the oldest was created. A message that sits
-// at the relay for hours means the peer's daemon is not fetching its mail.
-func (s *Store) OutboundWaiting(ctx context.Context, sender, recipient identity.Binding, now int64) (int, int64, error) {
-	var count int
-	var since int64
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MIN(created_at),0) FROM outbox WHERE channel=? AND lane='data' AND stage IN ('sender_stored','relay_stored') AND expires_at>?`, channelKey(sender, recipient), now).Scan(&count, &since)
+// Unconfirmed splits own data packets without a receiver confirmation by what
+// later confirmations prove about them.
+type Unconfirmed struct {
+	// Waiting have nothing confirmed after them: the peer may not have fetched
+	// them, may be holding them under its limit, or may have refused them.
+	Waiting int
+	// PassedOver reached the relay before a message the peer did confirm. The
+	// relay keeps order, so the peer got to them and did not keep them, or its
+	// confirmation was lost.
+	PassedOver int
+	// WaitingSince and PassedOverSince are when the oldest of each was created.
+	WaitingSince, PassedOverSince int64
+}
+
+// OutboundUnconfirmed reports own data packets to recipient that no receiver
+// has confirmed. Outbox insertion order is the order packets reach the relay.
+func (s *Store) OutboundUnconfirmed(ctx context.Context, sender, recipient identity.Binding, now int64) (Unconfirmed, error) {
+	var u Unconfirmed
+	channel := channelKey(sender, recipient)
+	err := s.db.QueryRowContext(ctx, `WITH confirmed AS (
+ SELECT COALESCE(MAX(rowid),0) AS last FROM outbox WHERE channel=? AND lane='data' AND stage IN ('receiver_stored','offered','delivered','adapter_accepted','responder_started','model_input','responder_input','turn_completed','responder_completed','reply_redacted','reply','in_doubt','responder_failed')
+), open AS (
+ SELECT created_at, stage='relay_stored' AND rowid<(SELECT last FROM confirmed) AS passed FROM outbox WHERE channel=? AND lane='data' AND stage IN ('sender_stored','relay_stored') AND expires_at>?
+)
+SELECT COUNT(*)-COALESCE(SUM(passed),0), COALESCE(SUM(passed),0), COALESCE(MIN(CASE WHEN NOT passed THEN created_at END),0), COALESCE(MIN(CASE WHEN passed THEN created_at END),0) FROM open`, channel, channel, now).Scan(&u.Waiting, &u.PassedOver, &u.WaitingSince, &u.PassedOverSince)
 	if err != nil {
-		return 0, 0, failure(StorageUnavailable)
+		return Unconfirmed{}, failure(StorageUnavailable)
 	}
-	return count, since, nil
+	return u, nil
+}
+
+// HeldCount counts live messages from sender that wait for a window of the
+// grant limit; no turn has started for them.
+func (s *Store) HeldCount(ctx context.Context, sender, recipient identity.Binding, now int64) (int, error) {
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM inbox WHERE channel=? AND state='pending' AND route=? AND expires_at>?`, channelKey(sender, recipient), RouteHeld, now).Scan(&count); err != nil {
+		return 0, failure(StorageUnavailable)
+	}
+	return count, nil
 }
