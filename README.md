@@ -1,5 +1,7 @@
 # PeerTurn
 
+> **This project has moved to [Tessaro](https://github.com/temirlankasen/tessaro).** PeerTurn is archived and no longer maintained; new installs should use Tessaro (https://tessaro.network).
+
 <!-- runtime-verification -->
 
 [![CI](https://github.com/temirlankasen/peerturn/actions/workflows/ci.yml/badge.svg)](https://github.com/temirlankasen/peerturn/actions/workflows/ci.yml)
